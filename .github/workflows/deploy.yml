@@ -6,7 +6,37 @@ on:
       - main
 
 jobs:
+  validate:
+    name: Validate final-test monitoring
+    runs-on: ubuntu-latest
+    env:
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, bcmath, pdo_sqlite, fileinfo, gd, intl, zip
+          tools: composer
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Prepare test environment
+        run: |
+          mkdir -p bootstrap/cache storage/framework/{cache,sessions,views,testing} storage/logs
+          cp .env.example .env
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: php artisan key:generate
+      - name: Validate PHP and Blade syntax
+        run: |
+          find app routes database/migrations -name '*.php' -print0 | xargs -0 -n1 php -l
+          php artisan view:cache
+      - run: php artisan test --filter=GuidedQuizExamModeTest
+      - run: node --test tests/js/final-test-monitoring.test.mjs
+
   deploy:
+    needs: validate
     name: Deploy to Hostinger
     runs-on: ubuntu-latest
 

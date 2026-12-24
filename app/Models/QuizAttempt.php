@@ -17,6 +17,7 @@ class QuizAttempt extends Model
     public const STATUS_FAILED = 'failed';
 
     protected $fillable = [
+        'camera_monitoring',
         'quiz_id',
         'user_id',
         'score',
@@ -32,6 +33,8 @@ class QuizAttempt extends Model
     protected function casts(): array
     {
         return [
+            'camera_monitoring' => 'boolean',
+            'monitoring_reviewed_at' => 'datetime',
             'score' => 'integer',
             'total_points' => 'integer',
             'percentage' => 'integer',
@@ -40,6 +43,11 @@ class QuizAttempt extends Model
             'submitted_at' => 'datetime',
             'current_question_index' => 'integer',
         ];
+    }
+
+    public function monitoringEvents(): HasMany
+    {
+        return $this->hasMany(QuizMonitoringEvent::class)->orderBy('id');
     }
 
     public function quiz(): BelongsTo

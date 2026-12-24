@@ -30,6 +30,7 @@ class Quiz extends Model
     ];
 
     protected $fillable = [
+        'camera_monitoring',
         'lesson_id',
         'course_id',
         'quiz_type',
@@ -44,6 +45,7 @@ class Quiz extends Model
     protected function casts(): array
     {
         return [
+            'camera_monitoring' => 'boolean',
             'passing_score' => 'integer',
             'max_attempts' => 'integer',
             'time_limit_minutes' => 'integer',

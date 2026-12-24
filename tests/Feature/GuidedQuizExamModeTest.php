@@ -174,6 +174,32 @@ class GuidedQuizExamModeTest extends TestCase
         ]);
     }
 
+    public function test_camera_preflight_and_event_ownership_do_not_change_grades(): void
+    {
+        [$student, , , $quiz] = $this->createGuidedQuizScenario();
+        $quiz->update(['quiz_type' => Quiz::TYPE_FINAL_TEST, 'camera_monitoring' => true]);
+        $this->actingAs($student)->post(route('student.quizzes.start', $quiz))->assertSessionHasErrors('camera_checked');
+        $this->assertDatabaseCount('quiz_attempts', 0);
+        $this->actingAs($student)->post(route('student.quizzes.start', $quiz), ['camera_checked' => '1'])->assertRedirect();
+        $attempt = $quiz->attempts()->firstOrFail();
+        $this->assertTrue($attempt->camera_monitoring);
+        $event = ['event_key' => (string) \Illuminate\Support\Str::uuid(), 'type' => 'camera_interrupted', 'duration_seconds' => 5];
+        $url = route('student.monitoring.store', $attempt);
+        $this->postJson($url, $event)->assertNoContent();
+        $this->postJson($url, $event)->assertNoContent();
+        $this->assertDatabaseCount('quiz_monitoring_events', 1);
+        $this->assertSame(QuizAttempt::STATUS_IN_PROGRESS, $attempt->fresh()->status);
+        $this->assertSame(0, $attempt->fresh()->score);
+        $this->postJson($url, ['event_key' => (string) \Illuminate\Support\Str::uuid(), 'type' => 'cheating', 'duration_seconds' => 0])->assertUnprocessable();
+        $other = $student->replicate();
+        $other->email = 'other-monitoring-student@example.com';
+        $other->save();
+        $this->actingAs($other)->postJson($url, $event)->assertForbidden();
+        $this->actingAs($student);
+        $attempt->update(['status' => QuizAttempt::STATUS_SUBMITTED]);
+        $this->postJson($url, $event)->assertStatus(409);
+    }
+
     private function createGuidedQuizScenario(int $questionCount = 1): array
     {
         $student = User::create([

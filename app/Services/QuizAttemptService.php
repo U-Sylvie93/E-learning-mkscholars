@@ -85,6 +85,7 @@ class QuizAttemptService
         }
 
         return QuizAttempt::create([
+            'camera_monitoring' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'quiz_id' => $quiz->id,
             'user_id' => $user->id,
             'score' => 0,

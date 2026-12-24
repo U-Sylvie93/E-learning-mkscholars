@@ -69,6 +69,9 @@
                     </ul>
                 </div>
 
+                @if ($activeAttempt?->camera_monitoring ?? ($isFinalTest && $quiz->camera_monitoring))
+                    @include('student.partials.monitoring', ['preflight' => true])
+                @endif
                 <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p class="text-sm font-semibold text-slate-600">
                         @if ($activeAttempt)
@@ -84,6 +87,7 @@
                     @else
                         <form method="POST" action="{{ route('student.quizzes.start', $quiz) }}">
                             @csrf
+                            @if ($activeAttempt?->camera_monitoring ?? ($isFinalTest && $quiz->camera_monitoring))<input type="hidden" name="camera_checked" value="0" data-camera-checked>@endif
                             <x-button type="submit" size="lg">{{ $activeAttempt ? $resumeButtonLabel : $startButtonLabel }}</x-button>
                         </form>
                     @endif

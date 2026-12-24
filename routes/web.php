@@ -1723,7 +1723,7 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         ]);
     })->middleware('role:'.User::ROLE_STUDENT)->name('student.quizzes.show');
 
-    Route::post('/student/quizzes/{quiz}/start', function (Quiz $quiz) use ($hasCourseAccess) {
+    Route::post('/student/quizzes/{quiz}/start', function (Request $request, Quiz $quiz) use ($hasCourseAccess) {
         $user = Auth::user();
 
         $quiz->load('lesson.module.course');
@@ -1733,6 +1733,10 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         abort_unless($course?->status === Course::STATUS_PUBLISHED, 404);
         abort_unless($hasCourseAccess($user, $course), 403);
 
+        $existingAttempt = $quiz->attempts()->where('user_id', $user->id)->where('status', QuizAttempt::STATUS_IN_PROGRESS)->latest('id')->first();
+        if ($existingAttempt?->camera_monitoring ?? ($quiz->isFinalTest() && $quiz->camera_monitoring)) {
+            $request->validate(['camera_checked' => ['accepted']]);
+        }
         $attempt = app(QuizAttemptService::class)->startOrResume($user, $quiz);
 
         return redirect()->route('student.quizzes.question', [
@@ -3329,13 +3333,48 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         ]);
     })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.courses.submissions');
 
+
+    Route::post('/student/quiz-attempts/{attempt}/monitoring', function (Request $request, QuizAttempt $attempt) use ($hasCourseAccess) {
+        abort_unless($attempt->user_id === Auth::id() && $attempt->camera_monitoring && $attempt->quiz->isFinalTest(), 403);
+        $course = $attempt->quiz->courseContext();
+        abort_unless($course && $hasCourseAccess(Auth::user(), $course), 403);
+        abort_unless($attempt->status === QuizAttempt::STATUS_IN_PROGRESS && ! $attempt->submitted_at, 409);
+        $data = $request->validate([
+            'event_key' => ['required', 'uuid'],
+            'type' => ['required', Rule::in(['camera_ready', 'camera_unavailable', 'camera_interrupted', 'tab_hidden', 'no_face', 'multiple_faces', 'face_detection_unavailable'])],
+            'duration_seconds' => ['required', 'integer', 'min:0', 'max:86400'],
+        ]);
+        $attempt->monitoringEvents()->firstOrCreate(['event_key' => $data['event_key']], $data);
+        return response()->noContent();
+    })->middleware(['role:'.User::ROLE_STUDENT, 'throttle:60,1'])->name('student.monitoring.store');
+
+    Route::post('/instructor/quiz-attempts/{attempt}/monitoring-review', function (Request $request, QuizAttempt $attempt) use ($abortUnlessInstructorOwnsCourse) {
+        $course = $attempt->quiz->courseContext();
+        abort_unless($course && $attempt->camera_monitoring, 404);
+        $abortUnlessInstructorOwnsCourse(Auth::user(), $course);
+        $data = $request->validate([
+            'monitoring_review' => ['required', Rule::in(['unreviewed', 'reviewed_no_concern', 'follow_up_needed'])],
+            'monitoring_notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $attempt->forceFill($data + ['monitoring_reviewer_id' => Auth::id(), 'monitoring_reviewed_at' => now()])->save();
+        return back()->with('status', 'Monitoring review saved. Grades are unchanged.');
+    })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.monitoring.review');
+
+    Route::post('/instructor/quizzes/{quiz}/monitoring-setting', function (Request $request, Quiz $quiz) use ($abortUnlessInstructorOwnsCourse) {
+        $course = $quiz->courseContext();
+        abort_unless($course && $quiz->isFinalTest(), 404);
+        $abortUnlessInstructorOwnsCourse(Auth::user(), $course);
+        $request->validate(['camera_monitoring' => ['required', 'boolean']]);
+        $quiz->update(['camera_monitoring' => $request->boolean('camera_monitoring')]);
+        return back()->with('status', 'Camera setting saved for new attempts.');
+    })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.monitoring.setting');
     Route::get('/instructor/courses/{course}/quiz-attempts', function (Course $course) use ($abortUnlessInstructorCourse) {
         $abortUnlessInstructorCourse(Auth::user(), $course);
 
         return view('instructor.course-quiz-attempts', [
             'course' => $course->load('academy'),
             'attempts' => QuizAttempt::query()
-                ->with(['user', 'quiz.lesson.module.course', 'answers.question'])
+                ->with(['user', 'quiz.lesson.module.course', 'answers.question', 'monitoringEvents'])
                 ->whereHas('quiz', fn ($query) => $query->where('course_id', $course->id)->orWhereHas('lesson.module', fn ($query) => $query->where('course_id', $course->id)))
                 ->latest('submitted_at')
                 ->get(),

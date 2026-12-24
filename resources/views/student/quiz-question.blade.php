@@ -46,6 +46,9 @@
                 <div class="border-b border-red-100 bg-red-50 px-5 py-3 text-sm font-semibold text-red-700">{{ $errors->first() }}</div>
             @endif
 
+            @if ($attempt->camera_monitoring)
+                @include('student.partials.monitoring', ['preflight' => false])
+            @endif
             <form method="POST" action="{{ route('student.quizzes.answer', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => $questionIndex]) }}" class="select-none p-5 sm:p-8" data-quiz-guard>
                 @csrf
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

@@ -14,6 +14,15 @@
                 <p class="mt-4 text-sm font-bold text-red-700">{{ $errors->first() }}</p>
             @endif
 
+            @if ($course->finalTest)
+                <form method="POST" action="{{ route('instructor.monitoring.setting', $course->finalTest) }}" class="mt-5 rounded border p-4">
+                    @csrf
+                    <input type="hidden" name="camera_monitoring" value="0">
+                    <label><input type="checkbox" name="camera_monitoring" value="1" @checked($course->finalTest->camera_monitoring)> Enable camera monitoring for new final-test attempts</label>
+                    <p class="text-sm">No recordings or automatic penalties. Arrange an alternative for students who cannot use a camera. Camera reconnects between question pages; browser face detection may be unavailable.</p>
+                    <x-button type="submit" size="sm">Save camera setting</x-button>
+                </form>
+            @endif
             <x-card class="mt-10 overflow-hidden">
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-slate-100 text-sm">
@@ -37,6 +46,31 @@
                                     <td class="px-4 py-3"><x-badge :tone="$attempt->status === 'passed' ? 'green' : 'gray'">{{ $attempt->status === \App\Models\QuizAttempt::STATUS_SUBMITTED ? 'Waiting for grading' : str_replace('_', ' ', $attempt->status) }}</x-badge></td>
                                     <td class="px-4 py-3 text-slate-600">{{ $attempt->submitted_at?->format('M j, Y g:i A') ?? $attempt->started_at?->format('M j, Y g:i A') ?? 'N/A' }}</td>
                                 </tr>
+                                @if ($attempt->camera_monitoring)
+                                    <tr><td colspan="6" class="p-4 bg-slate-50">
+                                        <details><summary class="font-bold">Camera monitoring: {{ str_replace('_', ' ', $attempt->monitoring_review) }}</summary>
+                                            <p>Browser-reported observations only. Missing events do not prove continuous monitoring. Times below are server receipt times. Grades are unchanged by review.</p>
+                                            <ul class="my-3 max-h-60 overflow-auto">
+                                                @forelse ($attempt->monitoringEvents as $event)
+                                                    <li>{{ $event->created_at }} — {{ str_replace('_', ' ', $event->type) }} ({{ $event->duration_seconds }}s)</li>
+                                                @empty
+                                                    <li>No monitoring events received.</li>
+                                                @endforelse
+                                            </ul>
+                                            <p>Last review: {{ $attempt->monitoring_reviewed_at ?? 'Not reviewed' }}</p>
+                                            <form method="POST" action="{{ route('instructor.monitoring.review', $attempt) }}" class="space-y-2">
+                                                @csrf
+                                                <label>Review decision <select name="monitoring_review">
+                                                    @foreach (['unreviewed', 'reviewed_no_concern', 'follow_up_needed'] as $decision)
+                                                        <option value="{{ $decision }}" @selected($attempt->monitoring_review === $decision)>{{ str_replace('_', ' ', $decision) }}</option>
+                                                    @endforeach
+                                                </select></label>
+                                                <label class="block">Review notes <textarea name="monitoring_notes" maxlength="2000" class="block w-full">{{ $attempt->monitoring_notes }}</textarea></label>
+                                                <x-button type="submit" size="sm">Save review</x-button>
+                                            </form>
+                                        </details>
+                                    </td></tr>
+                                @endif
                                 @if ($attempt->submitted_at)
                                     @foreach ($attempt->answers as $answer)
                                         @if ($answer->question?->acceptsTextAnswer())
