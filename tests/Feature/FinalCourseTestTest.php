@@ -113,7 +113,7 @@ class FinalCourseTestTest extends TestCase
             ->get(route('student.courses.learn', $course))
             ->assertOk()
             ->assertSee('Final Test')
-            ->assertSee('Start Final Test');
+            ->assertSee('Start Test');
 
         $this->actingAs($student)
             ->get(route('student.quizzes.show', $finalTest))
