@@ -48,6 +48,8 @@
 
             @if ($attempt->camera_monitoring)
                 @include('student.partials.monitoring', ['preflight' => false])
+            @elseif ($isFinalTest)
+                <p class="m-5 rounded border p-3 text-sm" role="status">Camera monitoring is off for this attempt. Your instructor can enable it for new attempts in the Final Test settings.</p>
             @endif
             <form method="POST" action="{{ route('student.quizzes.answer', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => $questionIndex]) }}" class="select-none p-5 sm:p-8" data-quiz-guard>
                 @csrf

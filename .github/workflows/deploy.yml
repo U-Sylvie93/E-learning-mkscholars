@@ -32,7 +32,7 @@ jobs:
         run: |
           find app routes database/migrations -name '*.php' -print0 | xargs -0 -n1 php -l
           php artisan view:cache
-      - run: php artisan test --filter=GuidedQuizExamModeTest
+      - run: php artisan test --filter='GuidedQuizExamModeTest|FinalCourseTestTest'
       - run: node --test tests/js/final-test-monitoring.test.mjs
 
   deploy:

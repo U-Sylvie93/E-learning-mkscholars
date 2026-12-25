@@ -25,6 +25,7 @@ class FinalCourseTestTest extends TestCase
 
         $this->actingAs($instructor)
             ->post(route('instructor.final-tests.store', $course), [
+                'camera_monitoring' => '1',
                 'title' => 'Final Test',
                 'description' => 'Complete this final test at the end of the course.',
                 'passing_score' => 75,
@@ -46,6 +47,7 @@ class FinalCourseTestTest extends TestCase
 
         $finalTest = Quiz::query()->where('course_id', $course->id)->where('quiz_type', Quiz::TYPE_FINAL_TEST)->firstOrFail();
 
+        $this->assertTrue($finalTest->camera_monitoring);
         $this->assertNull($finalTest->lesson_id);
         $this->assertSame('Final Test', $finalTest->title);
         $this->assertSame(75, $finalTest->passing_score);

@@ -943,6 +943,14 @@
                     <h2 class="mt-4 text-xl font-extrabold text-mk-navy">Final Test</h2>
 
                     @if ($finalTest)
+                        <form method="POST" action="{{ route('instructor.monitoring.setting', $finalTest) }}" class="mt-4 rounded-lg border border-mk-gold p-4" data-testid="final-test-camera-settings">
+                            @csrf
+                            <input type="hidden" name="camera_monitoring" value="0">
+                            <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="camera_monitoring" value="1" @checked($finalTest->camera_monitoring)> Enable camera for this final test</label>
+                            <p class="mt-2 text-sm">Students see a camera check and preview. No recordings or automatic penalties. Applies to new attempts; attempts already started keep their original setting.</p>
+                            <p class="mt-2 text-sm font-bold">Camera monitoring: {{ $finalTest->camera_monitoring ? 'Enabled' : 'Disabled' }}</p>
+                            <x-button type="submit" size="sm" class="mt-3">Save camera setting</x-button>
+                        </form>
                         <div class="mt-4 rounded-lg border border-mk-gold/40 bg-mk-goldSoft/40 p-4">
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div>
@@ -1034,6 +1042,11 @@
                         <form method="POST" action="{{ route('instructor.final-tests.store', $course) }}" class="mt-5 space-y-4">
                             @csrf
                             <input name="title" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" placeholder="Final Test title" required>
+                            <div class="rounded-lg border border-mk-gold p-4" data-testid="final-test-camera-create">
+                                <input type="hidden" name="camera_monitoring" value="0">
+                                <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="camera_monitoring" value="1" @checked(old('camera_monitoring', '1') === '1')> Enable camera for this final test</label>
+                                <p class="mt-2 text-sm">Students must check their camera before starting. Images stay on their device. Instructors review incidents; no recordings or automatic penalties. Uncheck for an alternative assessment.</p>
+                            </div>
                             <textarea name="description" rows="3" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" placeholder="Final Test instructions"></textarea>
                             <div class="grid gap-3 sm:grid-cols-4">
                                 <input name="passing_score" type="number" min="0" max="100" value="50" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" placeholder="Passing score">

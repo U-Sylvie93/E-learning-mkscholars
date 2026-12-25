@@ -3112,6 +3112,7 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
+            'camera_monitoring' => ['nullable', 'boolean'],
             'passing_score' => ['required', 'integer', 'min:0', 'max:100'],
             'max_attempts' => ['nullable', 'integer', 'min:1'],
             'time_limit_minutes' => ['nullable', 'integer', 'min:1'],
@@ -3138,6 +3139,7 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
 
         $finalTest = $course->finalTest()->create([
             'lesson_id' => null,
+            'camera_monitoring' => $request->boolean('camera_monitoring'),
             'quiz_type' => Quiz::TYPE_FINAL_TEST,
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,

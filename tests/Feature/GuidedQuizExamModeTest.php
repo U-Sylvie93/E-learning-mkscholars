@@ -183,6 +183,7 @@ class GuidedQuizExamModeTest extends TestCase
         $this->actingAs($student)->post(route('student.quizzes.start', $quiz), ['camera_checked' => '1'])->assertRedirect();
         $attempt = $quiz->attempts()->firstOrFail();
         $this->assertTrue($attempt->camera_monitoring);
+        $this->get(route('student.quizzes.question', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => 0]))->assertOk()->assertSee('data-monitoring', false);
         $event = ['event_key' => (string) \Illuminate\Support\Str::uuid(), 'type' => 'camera_interrupted', 'duration_seconds' => 5];
         $url = route('student.monitoring.store', $attempt);
         $this->postJson($url, $event)->assertNoContent();
