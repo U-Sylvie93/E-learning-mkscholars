@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const browser = process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(join(tmpdir(), 'mk-face-smoke-'));
-const chrome = spawn(browser, ['--user-data-dir=' + profile, '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0', '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true});
+const chrome = spawn(browser, ['--user-data-dir=' + profile, '--headless', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0', '--no-first-run', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true});
 let socket;
 const timeout = setTimeout(() => { console.error('Browser smoke test timed out'); chrome.kill(); server.close(); process.exit(1); }, 90000);
 try {
