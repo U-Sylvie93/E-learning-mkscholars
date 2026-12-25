@@ -3346,7 +3346,7 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         abort_unless($attempt->status === QuizAttempt::STATUS_IN_PROGRESS && ! $attempt->submitted_at, 409);
         $data = $request->validate([
             'event_key' => ['required', 'uuid'],
-            'type' => ['required', Rule::in(['camera_ready', 'camera_unavailable', 'camera_interrupted', 'tab_hidden', 'no_face', 'multiple_faces', 'face_detection_unavailable', 'object_detection_unavailable', 'phone_detected', 'book_detected', 'warning_no_face', 'warning_multiple_faces', 'warning_phone', 'warning_book', 'warning_object', 'new_object_detected', 'object_baseline'])],
+            'type' => ['required', Rule::in(['camera_ready', 'camera_unavailable', 'camera_interrupted', 'tab_hidden', 'no_face', 'multiple_faces', 'face_detection_unavailable', 'object_detection_unavailable', 'phone_detected', 'book_detected', 'warning_no_face', 'warning_multiple_faces', 'warning_phone', 'warning_book', 'warning_object', 'new_object_detected', 'object_baseline', 'window_focus_lost', 'capture_shortcut'])],
             'duration_seconds' => ['required', 'integer', 'min:0', 'max:86400'],
             'baseline_labels' => ['present_if:type,object_baseline', 'array', 'max:80'],
             'baseline_labels.*' => ['string', 'max:40'],

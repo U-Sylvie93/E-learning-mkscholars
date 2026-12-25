@@ -5,6 +5,8 @@ import fs from 'node:fs';
 const source = fs.readFileSync('public/js/final-test-monitoring.js', 'utf8');
 function setup(preflight, mediaWorks = true, createDetector = async () => ({detect: async () => [{}], close() {}}), autoStop = false, extra = {}) {
     const storage = extra.storage || new Map();
+    const windowEvents = {}, timeouts = new Map();
+    let focused = true, timeoutId = 0;
     const warning = {};
     const dialogListeners = {};
     const dialog = {open: false, showModal() { this.open = true; }, close() {this.open=false;}, addEventListener(type, fn) {dialogListeners[type]=fn;}};
@@ -15,12 +17,12 @@ function setup(preflight, mediaWorks = true, createDetector = async () => ({dete
     const track = {readyState: 'live', muted: false, stop() {}, addEventListener() {}};
     let tick, now = 100000;
     class FakeDate extends Date { static now() { return now; } }
-    const panel = {dataset: {newObjectChecks: extra.newObjectChecks ? '1' : '0', sceneBaseline: JSON.stringify(extra.sceneBaseline ?? null), visibilityStop: extra.visibilityStop ? '1' : '0', attemptId: '123', warningUsed: extra.warningUsed ? '1' : '0', objectChecks: extra.objectChecks ? '1' : '0', autoStop: autoStop ? '1' : '0', preflight: preflight ? '1' : '0', endpoint: '/monitoring'}, querySelector: s => ({video, button, '[data-monitoring-status]': status, '[data-face-status]': face, '[data-integrity-warning]': warning, '[data-supervision-dialog]': dialog, '[data-dialog-title]': heading, '[data-dialog-message]': message, '[data-dialog-dismiss]': dismiss}[s])};
+    const panel = {dataset: {focusGuard: extra.focusGuard ? '1' : '0', newObjectChecks: extra.newObjectChecks ? '1' : '0', sceneBaseline: JSON.stringify(extra.sceneBaseline ?? null), visibilityStop: extra.visibilityStop ? '1' : '0', attemptId: '123', warningUsed: extra.warningUsed ? '1' : '0', objectChecks: extra.objectChecks ? '1' : '0', autoStop: autoStop ? '1' : '0', preflight: preflight ? '1' : '0', endpoint: '/monitoring'}, querySelector: s => ({video, button, '[data-monitoring-status]': status, '[data-face-status]': face, '[data-integrity-warning]': warning, '[data-supervision-dialog]': dialog, '[data-dialog-title]': heading, '[data-dialog-message]': message, '[data-dialog-dismiss]': dismiss}[s])};
     button.addEventListener = (_, fn) => { button.click = fn; };
-    const document = {hidden: false, querySelector: s => s === '[data-monitoring]' ? panel : s === '[data-camera-checked]' ? input : s === '[data-quiz-guard]' ? form : {content: 'csrf'}, querySelectorAll: () => [input], addEventListener: (key, fn) => { listeners[key] = fn; }};
-    const context = {document, window: {sessionStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}, addEventListener() {}, mkCreateFaceDetector: createDetector}, navigator: {onLine: true, mediaDevices: {getUserMedia: async options => { constraints.push(options); if (!mediaWorks) throw Error(); return {getTracks: () => [track], getVideoTracks: () => [track]}; }}}, crypto: {randomUUID: () => 'uuid'}, fetch: async (_, options) => { requests.push(JSON.parse(options.body)); return {ok: true}; }, setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, Date: FakeDate, location: {reload() {}}};
+    const document = {hidden: false, hasFocus:()=>focused, querySelector: s => s === '[data-monitoring]' ? panel : s === '[data-camera-checked]' ? input : s === '[data-quiz-guard]' ? form : {content: 'csrf'}, querySelectorAll: () => [input], addEventListener: (key, fn) => { listeners[key] = fn; }};
+    const context = {document, window: {sessionStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}, addEventListener:(key,fn)=>{windowEvents[key]=fn;}, mkCreateFaceDetector: createDetector}, navigator: {onLine: true, mediaDevices: {getUserMedia: async options => { constraints.push(options); if (!mediaWorks) throw Error(); return {getTracks: () => [track], getVideoTracks: () => [track]}; }}}, crypto: {randomUUID: () => 'uuid'}, fetch: async (_, options) => { requests.push(JSON.parse(options.body)); return {ok: true}; }, setTimeout:fn=>{const id=++timeoutId;timeouts.set(id,fn);return id;}, clearTimeout:id=>timeouts.delete(id), setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, Date: FakeDate, location: {reload() {}}};
     vm.runInNewContext(source, context);
-    return {button, input, listeners, requests, constraints, status, document, warning, face, form, panel, dialog, heading, message, dialogListeners, tick: () => tick(), advance: ms => { now += ms; }};
+    return {windowEvents, setFocus:value=>{focused=value;}, runTimers:()=>{const tasks=[...timeouts.values()];timeouts.clear();tasks.forEach(fn=>fn());}, button, input, listeners, requests, constraints, status, document, warning, face, form, panel, dialog, heading, message, dialogListeners, tick: () => tick(), advance: ms => { now += ms; }};
 }
 test('preflight blocks start until camera succeeds and requests no audio', async () => {
     const app = setup(true); let blocked = false;
@@ -172,4 +174,34 @@ test('established background categories do not become new-object violations', as
     await settle(); await app.tick(); app.advance(12000); await app.tick(); await settle();
     assert.equal(app.form.hidden,false);
     assert.equal(app.requests.some(e=>e.type==='new_object_detected'),false);
+});
+
+test('persistent window focus loss stops a new guarded attempt', async () => {
+    const app=setup(false,true,undefined,true,{focusGuard:true}); await settle();
+    app.setFocus(false); app.windowEvents.blur();
+    assert.equal(app.form.hidden,false);
+    app.runTimers(); await settle();
+    assert.equal(app.form.hidden,true);
+    assert.ok(app.requests.some(e=>e.type==='window_focus_lost'));
+});
+test('a brief focus transition and preflight do not stop an exam', async () => {
+    const app=setup(false,true,undefined,true,{focusGuard:true}); await settle();
+    app.setFocus(false); app.windowEvents.blur(); app.setFocus(true); app.windowEvents.focus(); app.runTimers(); await settle();
+    assert.equal(app.form.hidden,false);
+    const pre=setup(true,true,undefined,true,{focusGuard:true}); await pre.button.click();
+    pre.setFocus(false); pre.windowEvents.blur(); pre.runTimers();
+    assert.equal(pre.form.hidden,false);
+});
+test('reported PrintScreen shortcut stops once but does not claim an actual screenshot', async () => {
+    const app=setup(false,true,undefined,true,{focusGuard:true}); await settle();
+    app.listeners.keydown({key:'PrintScreen'}); app.listeners.keyup({key:'PrintScreen'}); await settle();
+    assert.equal(app.form.hidden,true);
+    assert.equal(app.requests.filter(e=>e.type==='capture_shortcut').length,1);
+});
+test('ordinary keys and older attempts do not trigger capture stops', async () => {
+    const app=setup(false,true,undefined,true,{focusGuard:true}); await settle();
+    app.listeners.keydown({key:'s',ctrlKey:true});
+    assert.equal(app.form.hidden,false);
+    const old=setup(false,true,undefined,true); await settle(); old.listeners.keydown({key:'PrintScreen'});
+    assert.equal(old.form.hidden,false);
 });

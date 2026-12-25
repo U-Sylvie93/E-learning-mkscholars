@@ -17,6 +17,7 @@ class QuizAttempt extends Model
     public const STATUS_FAILED = 'failed';
 
     protected $fillable = [
+        'supervision_focus_guard',
         'supervision_new_objects',
         'supervision_strict_visibility',
         'supervision_object_checks',
@@ -38,6 +39,7 @@ class QuizAttempt extends Model
     protected function casts(): array
     {
         return [
+            'supervision_focus_guard' => 'boolean',
             'supervision_new_objects' => 'boolean',
             'supervision_scene_baseline' => 'array',
             'supervision_strict_visibility' => 'boolean',

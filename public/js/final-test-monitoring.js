@@ -37,6 +37,8 @@
     const objectStatus = panel.querySelector('[data-object-status]');
     let objectReady = false, objectLabels = [], lastObjectCheck = 0;
     let intentionalNavigation = false;
+    const focusGuard = panel.dataset.focusGuard === '1';
+    let focusArmed = false, focusTimer = null;
     const visibilityStop = panel.dataset.visibilityStop === '1';
     let stopped = false, earlyWarning = false, warningGraceUntil = 0;
     const autoStop = panel.dataset.autoStop === '1';
@@ -63,9 +65,30 @@
         status.textContent = 'Test stopped — instructor review required.';
         showDialog('Your final test has been stopped', confirmed
             ? 'An exam supervision event raised a suspected exam integrity issue. Your instructor has been notified. Previously saved answers are preserved. Only your instructor can resume the attempt. This is not a finding that you cheated.'
-            : 'A sustained camera incident raised a suspected exam integrity issue. Answering is stopped. We are saving the stop and notifying your instructor; if offline, keep this page open and reconnect. This is not a finding that you cheated.');
+            : 'An exam supervision event raised a suspected exam integrity issue. Answering is stopped. We are saving the stop and notifying your instructor; if offline, keep this page open and reconnect. This is not a finding that you cheated.');
         stream?.getTracks().forEach(track => track.stop());
     };
+    const scheduleFocusCheck = () => {
+        if (!focusGuard || !focusArmed || preflight || stopped || leaving || intentionalNavigation) return;
+        if (focusTimer !== null) clearTimeout(focusTimer);
+        focusTimer = setTimeout(() => {
+            focusTimer = null;
+            if (!stopped && !leaving && !intentionalNavigation && !document.hasFocus()) {
+                stopAttempt(false); log('window_focus_lost');
+            }
+        }, 750);
+    };
+    window.addEventListener('blur', scheduleFocusCheck);
+    window.addEventListener('focus', () => { if (focusTimer !== null) clearTimeout(focusTimer); focusTimer = null; });
+    const captureShortcut = event => {
+        if (!focusGuard || !focusArmed || preflight || stopped || leaving || intentionalNavigation || event.repeat) return;
+        const key = (event.key || '').toLowerCase();
+        const code = (event.code || '').toLowerCase();
+        const reported = key === 'printscreen' || (event.metaKey && event.shiftKey && (key === 's' || ['digit3','digit4','digit5'].includes(code)));
+        if (reported) { stopAttempt(false); log('capture_shortcut'); }
+    };
+    document.addEventListener('keydown', captureShortcut, true);
+    document.addEventListener('keyup', captureShortcut, true);
     const queue = [];
     let flushing = false;
     const flush = async () => {
@@ -123,6 +146,7 @@
     const start = async () => {
         if (busy || stopped) return;
         busy = true;
+        focusArmed = false;
         checked(false);
         faceSince = 0; faceType = ''; objectLabels = [];
         try {
@@ -160,7 +184,11 @@
         } catch {
             status.textContent = 'Camera unavailable. Allow camera access in your browser and reconnect, or contact your instructor.';
             log('camera_unavailable');
-        } finally { busy = false; }
+        } finally {
+            busy = false;
+            focusArmed = Boolean(stream?.getVideoTracks().some(track => track.readyState === 'live'));
+            if (focusArmed && typeof document.hasFocus === 'function' && !document.hasFocus()) scheduleFocusCheck();
+        }
     };
     button.addEventListener('click', start);
     document.addEventListener('submit', event => {
@@ -237,7 +265,7 @@
         } catch { detector?.close(); detector = null; faceStatus.textContent = 'Face detection interrupted. Reconnect the camera to retry.'; log('face_detection_unavailable'); }
         finally { busy = false; }
     }, 1000);
-    window.addEventListener('pagehide', () => { leaving = true; clearInterval(interval); detector?.close(); detector = null; stream?.getTracks().forEach(track => track.stop()); });
+    window.addEventListener('pagehide', () => { leaving = true; if (focusTimer !== null) clearTimeout(focusTimer); clearInterval(interval); detector?.close(); detector = null; stream?.getTracks().forEach(track => track.stop()); });
     window.addEventListener('online', flush);
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
     if (!preflight) start();

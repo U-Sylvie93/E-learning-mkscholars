@@ -211,6 +211,25 @@ class FinalCourseTestTest extends TestCase
         $this->assertSame(1, \App\Models\AppNotification::where('user_id',$instructor->id)->where('category','quiz')->count());
     }
 
+    public function test_focus_and_reported_capture_shortcuts_stop_only_guarded_attempts_and_notify(): void
+    {
+        [$instructor,$course]=$this->courseScenario(); $student=$this->enrolledStudent($course); $quiz=$this->finalTest($course);
+        $this->actingAs($student);
+        foreach (['window_focus_lost','capture_shortcut'] as $type) {
+            $attempt=QuizAttempt::create(['quiz_id'=>$quiz->id,'user_id'=>$student->id,'camera_monitoring'=>true,'integrity_auto_stop'=>true,'started_at'=>now(),'status'=>QuizAttempt::STATUS_IN_PROGRESS]);
+            $url=route('student.monitoring.store',$attempt);
+            $event=['event_key'=>(string) \Illuminate\Support\Str::uuid(),'type'=>$type,'duration_seconds'=>0];
+            $this->postJson($url,$event)->assertNoContent();
+            $this->assertNull($attempt->fresh()->integrity_stopped_at);
+            $attempt->update(['supervision_focus_guard'=>true]); $event['event_key']=(string) \Illuminate\Support\Str::uuid();
+            $this->postJson($url,$event)->assertOk()->assertJson(['stopped'=>true]);
+            $this->postJson($url,$event)->assertOk();
+            $this->assertSame($type,$attempt->fresh()->integrity_stop_reason);
+            $this->assertNull($attempt->fresh()->submitted_at);
+        }
+        $this->assertSame(2, \App\Models\AppNotification::where('user_id',$instructor->id)->where('category','quiz')->count());
+    }
+
     public function test_integrity_deduction_is_reviewed_reversible_and_not_cumulative(): void
     {
         [$instructor, $course] = $this->courseScenario();
