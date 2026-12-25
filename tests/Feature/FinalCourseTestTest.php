@@ -124,6 +124,42 @@ class FinalCourseTestTest extends TestCase
             ->assertDontSee('Correct answer:');
     }
 
+    public function test_sustained_face_incident_stops_attempt_notifies_owner_and_requires_owner_to_resume(): void
+    {
+        [$instructor, $course] = $this->courseScenario();
+        $student = $this->enrolledStudent($course);
+        $quiz = $this->finalTest($course);
+        $this->singleChoiceQuestion($quiz);
+        $attempt = QuizAttempt::create(['quiz_id' => $quiz->id, 'user_id' => $student->id, 'camera_monitoring' => true, 'integrity_auto_stop' => true, 'started_at' => now(), 'expires_at' => now()->addMinutes(30), 'status' => QuizAttempt::STATUS_IN_PROGRESS]);
+        $url = route('student.monitoring.store', $attempt);
+        $event = ['event_key' => (string) \Illuminate\Support\Str::uuid(), 'type' => 'no_face', 'duration_seconds' => 9];
+        $this->actingAs($student)->postJson($url, $event)->assertNoContent();
+        $this->assertNull($attempt->fresh()->integrity_stopped_at);
+        $event['event_key'] = (string) \Illuminate\Support\Str::uuid();
+        $event['duration_seconds'] = 10;
+        $this->postJson($url, $event)->assertOk()->assertJson(['stopped' => true]);
+        $this->postJson($url, $event)->assertOk();
+        $this->assertNotNull($attempt->fresh()->integrity_stopped_at);
+        $this->assertNull($attempt->fresh()->submitted_at);
+        $this->assertSame(QuizAttempt::STATUS_IN_PROGRESS, $attempt->fresh()->status);
+        $this->assertSame(1, \App\Models\AppNotification::where('user_id', $instructor->id)->where('category', 'quiz')->count());
+        $this->get(route('student.quizzes.question', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => 0]))->assertOk()->assertSee('Your final test has been stopped');
+        $this->post(route('student.quizzes.answer', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => 0]), [])->assertStatus(423);
+        $this->post(route('student.quizzes.finish', ['quiz' => $quiz, 'attempt' => $attempt]))->assertStatus(423);
+        $resume = route('instructor.supervision.resume', $attempt);
+        $this->post($resume)->assertForbidden();
+        $other = $this->approvedUser(User::ROLE_INSTRUCTOR, 'other-supervisor@example.test');
+        $this->actingAs($other)->post($resume)->assertForbidden();
+        $expiry = $attempt->fresh()->expires_at->timestamp;
+        $this->travel(2)->minutes();
+        $this->actingAs($instructor)->post($resume)->assertRedirect();
+        $this->assertNull($attempt->fresh()->integrity_stopped_at);
+        $this->assertGreaterThanOrEqual($expiry + 119, $attempt->fresh()->expires_at->timestamp);
+        $this->actingAs($student)->postJson($url, $event)->assertNoContent();
+        $this->assertNull($attempt->fresh()->integrity_stopped_at);
+        $this->assertSame(1, \App\Models\AppNotification::where('user_id', $instructor->id)->where('category', 'quiz')->count());
+    }
+
     public function test_integrity_deduction_is_reviewed_reversible_and_not_cumulative(): void
     {
         [$instructor, $course] = $this->courseScenario();

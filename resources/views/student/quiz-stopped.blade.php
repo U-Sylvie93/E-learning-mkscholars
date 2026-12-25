@@ -1,0 +1,9 @@
+<x-quiz-focus-shell :title="$quiz->title">
+    <section class="mx-auto mt-12 max-w-xl rounded-xl bg-white p-8 shadow-xl" role="alert">
+        <p class="text-xs font-bold uppercase tracking-wide text-amber-700">Instructor review required</p>
+        <h1 class="mt-3 text-2xl font-black text-mk-navy">Your final test has been stopped</h1>
+        <p class="mt-4 text-sm leading-6">{{ $attempt->integrity_stop_reason === 'no_face' ? 'Your face was not visible for at least 10 seconds.' : 'More than one face was visible for at least 3 seconds.' }} This is a suspected exam integrity issue, not a finding that you cheated.</p>
+        <p class="mt-3 text-sm leading-6">Your instructor has been notified. Previously saved answers are preserved, and the timer is paused. You cannot answer or submit until your instructor resumes the attempt.</p>
+        <x-button :href="route('student.courses.learn', $course)" class="mt-6">Return to course</x-button>
+    </section>
+</x-quiz-focus-shell>

@@ -31,3 +31,13 @@ The model runs locally on CPU approximately once per second, only on live camera
 Verification: six JS lifecycle/threshold tests plus real headless Chrome loading the self-hosted WASM/model. A private local-only test using the user's supplied screenshot produced counts 0, 1 and 2. The screenshot is not in source control. CI repeats blank-frame model inference in Chrome before deployment; real student hardware still needs camera permission and adequate lighting.
 
 Model source: https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite . SDK usage: https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector/web_js .
+
+## Warning dialogs and instructor-review stops
+
+New monitored attempts snapshot integrity_auto_stop=true and show the policy before starting. Existing attempts keep their previous behavior. After approximately two seconds of face absence or one second of multiple faces, a dismissible warning dialog appears. Continued absence for ten seconds or multiple faces for three seconds locally hides the answer form, freezes the displayed timer and sends the incident. Camera failure, model failure and tab visibility alone do not trigger this stop.
+
+The server locks the attempt, records the incident once, sets a stopped timestamp/reason and creates an instructor in-app notification with a link to course attempts. Saved answers and grades remain unchanged. Answer-saving and submission acquire the same attempt lock and reject stopped attempts (HTTP 423), including direct POSTs. Refresh shows a stopped-attempt page. This is a suspected integrity issue, not a finding of cheating. Offline clients retain the pending incident only in memory and must reconnect with the page open; notification is not claimed until the server acknowledges. As with all browser-side monitoring, tampered clients can bypass event reporting.
+
+The owning instructor can resume after review from Quiz attempts; the stopped interval is added back to the server expiry time and an instructor_resumed audit event is retained. Replayed incident UUIDs do not stop the attempt again after resume. No automatic failure, mark deduction, audio/video recording, email or external message sending is introduced. Notifications use the platform's in-app notification system.
+
+Checks: brief absence recovery, blocking stop popup, prevention of Escape dismissal after stop, backend stop thresholds, direct answer/submit blocking, one instructor notice for retried events, instructor ownership and timer restoration, plus existing model/grade/privacy checks.

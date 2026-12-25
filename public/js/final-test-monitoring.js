@@ -15,6 +15,34 @@
     };
     const warn = () => { if (!preflight) { warnings++; renderWarnings(); } };
     renderWarnings();
+    let stopped = false, earlyWarning = false;
+    const autoStop = panel.dataset.autoStop === '1';
+    const dialog = panel.querySelector('[data-supervision-dialog]');
+    const dismiss = panel.querySelector('[data-dialog-dismiss]');
+    const showDialog = (title, message) => {
+        const heading = panel.querySelector('[data-dialog-title]');
+        const body = panel.querySelector('[data-dialog-message]');
+        if (heading) heading.textContent = title;
+        if (body) body.textContent = message;
+        if (dialog && !dialog.open) dialog.showModal();
+    };
+    dismiss?.addEventListener('click', () => { if (!stopped) dialog?.close(); });
+    dialog?.addEventListener('cancel', event => { if (stopped) event.preventDefault(); });
+    const stopAttempt = confirmed => {
+        stopped = true;
+        panel.dataset.stopped = '1';
+        const form = document.querySelector('[data-quiz-guard]');
+        if (form) { form.hidden = true; form.setAttribute('inert', ''); }
+        if (dismiss) dismiss.hidden = true;
+        const returnLink = panel.querySelector('[data-dialog-return]');
+        if (returnLink) returnLink.hidden = false;
+        button.disabled = true;
+        status.textContent = 'Test stopped — instructor review required.';
+        showDialog('Your final test has been stopped', confirmed
+            ? 'A sustained camera incident raised a suspected exam integrity issue. Your instructor has been notified. Previously saved answers are preserved. Only your instructor can resume the attempt. This is not a finding that you cheated.'
+            : 'A sustained camera incident raised a suspected exam integrity issue. Answering is stopped. We are saving the stop and notifying your instructor; if offline, keep this page open and reconnect. This is not a finding that you cheated.');
+        stream?.getTracks().forEach(track => track.stop());
+    };
     const queue = [];
     let flushing = false;
     const flush = async () => {
@@ -31,6 +59,10 @@
                     status.textContent = 'Monitoring log could not be saved. Reconnect or contact your instructor; your answers are unaffected.';
                     if ([403, 409, 419, 422].includes(response.status)) queue.shift();
                     break;
+                }
+                if (response.status === 200) {
+                    const result = await response.json();
+                    if (result.stopped) stopAttempt(true);
                 }
                 queue.shift();
             }
@@ -52,7 +84,7 @@
             try {
                 const factory = window.mkCreateFaceDetector || (await import(panel.dataset.faceModule)).createDetector;
                 const loaded = await factory();
-                if (leaving) { loaded.close(); return; }
+                if (leaving || stopped) { loaded.close(); return; }
                 detector = loaded;
                 faceSince = 0; faceType = ''; lastFaceEvent = 0;
                 faceStatus.textContent = 'Face detection ready. Waiting for a camera frame…';
@@ -64,7 +96,7 @@
         return detectorLoading;
     };
     const start = async () => {
-        if (busy) return;
+        if (busy || stopped) return;
         busy = true;
         checked(false);
         faceSince = 0; faceType = '';
@@ -95,6 +127,7 @@
     };
     button.addEventListener('click', start);
     document.addEventListener('submit', event => {
+        if (stopped) { event.preventDefault(); return; }
         if (preflight && document.querySelector('[data-camera-checked]')?.value !== '1') {
             event.preventDefault();
             status.textContent = 'Complete the camera check before starting or resuming.';
@@ -108,17 +141,24 @@
     });
     const interval = setInterval(async () => {
         flush();
-        if (!detector || busy || leaving || document.hidden || video.readyState < 2 || !stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted)) { faceSince = 0; faceType = ''; return; }
+        if (!detector || busy || stopped || leaving || document.hidden || video.readyState < 2 || !stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted)) { faceSince = 0; faceType = ''; return; }
         busy = true;
         try {
             const faces = await detector.detect(video);
             if (faces === null) return;
             faceStatus.textContent = faces.length === 1 ? '1 face detected · monitoring active' : faces.length === 0 ? 'No face visible · return to the camera view' : faces.length + ' faces detected · only the student should be visible';
             const type = faces.length === 0 ? 'no_face' : faces.length > 1 ? 'multiple_faces' : '';
-            if (type !== faceType) { faceType = type; faceSince = Date.now(); }
+            if (type !== faceType) { faceType = type; faceSince = Date.now(); earlyWarning = false; }
+            if (!preflight && type && !earlyWarning && Date.now() - faceSince >= (type === 'no_face' ? 2000 : 1000)) {
+                earlyWarning = true;
+                showDialog(type === 'no_face' ? 'Return to the camera view' : 'Only one person may be visible',
+                    (type === 'no_face' ? 'Your face is not visible. Check your camera position and lighting.' : 'More than one face is visible. Ask the other person to leave the camera view.') +
+                    (autoStop ? ' If this continues, your test will stop and your instructor will be notified.' : ' This incident may be reviewed by your instructor.'));
+            }
             if (type && Date.now() - faceSince >= (type === 'multiple_faces' ? 3000 : 10000) && Date.now() - lastFaceEvent >= 30000) {
                 status.textContent = type === 'no_face' ? 'No face detected. Check your camera position and lighting.' : 'Multiple faces detected. Please check your surroundings.';
                 warn();
+                if (autoStop && !preflight) stopAttempt(false);
                 log(type, (Date.now() - faceSince) / 1000);
                 lastFaceEvent = Date.now();
             }

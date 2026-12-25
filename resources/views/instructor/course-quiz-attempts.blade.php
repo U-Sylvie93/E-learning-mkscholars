@@ -46,6 +46,13 @@
                                     <td class="px-4 py-3"><x-badge :tone="$attempt->status === 'passed' ? 'green' : 'gray'">{{ $attempt->status === \App\Models\QuizAttempt::STATUS_SUBMITTED ? 'Waiting for grading' : str_replace('_', ' ', $attempt->status) }}</x-badge></td>
                                     <td class="px-4 py-3 text-slate-600">{{ $attempt->submitted_at?->format('M j, Y g:i A') ?? $attempt->started_at?->format('M j, Y g:i A') ?? 'N/A' }}</td>
                                 </tr>
+                                @if ($attempt->integrity_stopped_at)
+                                    <tr><td colspan="6" class="border-l-4 border-amber-500 bg-amber-50 p-4">
+                                        <p class="font-bold">Test stopped — review required</p>
+                                        <p class="mt-1 text-sm">{{ str_replace('_', ' ', $attempt->integrity_stop_reason) }} · {{ $attempt->integrity_stopped_at }}. This is not a confirmed misconduct finding. Discuss the incident with the student.</p>
+                                        <form method="POST" action="{{ route('instructor.supervision.resume', $attempt) }}" class="mt-3">@csrf<x-button type="submit" size="sm">Resume after review</x-button></form>
+                                    </td></tr>
+                                @endif
                                 @if ($attempt->camera_monitoring)
                                     <tr><td colspan="6" class="p-4 bg-slate-50">
                                         <details><summary class="font-bold">Camera monitoring: {{ str_replace('_', ' ', $attempt->monitoring_review) }}</summary>

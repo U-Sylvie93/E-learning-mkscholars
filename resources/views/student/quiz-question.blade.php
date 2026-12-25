@@ -138,6 +138,7 @@
 
             render();
             window.setInterval(() => {
+                if (document.querySelector('[data-monitoring]')?.dataset.stopped === '1') return;
                 remaining = Math.max(0, remaining - 1);
                 render();
             }, 1000);

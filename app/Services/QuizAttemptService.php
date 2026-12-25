@@ -85,6 +85,7 @@ class QuizAttemptService
         }
 
         return QuizAttempt::create([
+            'integrity_auto_stop' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'integrity_policy_accepted' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'camera_monitoring' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'quiz_id' => $quiz->id,
@@ -101,6 +102,10 @@ class QuizAttemptService
 
     public function saveAnswer(QuizAttempt $attempt, Quiz $quiz, int $questionIndex, int|array|null $optionIds = null, ?string $answerText = null): QuizAnswer
     {
+
+        return DB::transaction(function () use ($attempt, $quiz, $questionIndex, $optionIds, $answerText): QuizAnswer {
+        $attempt = QuizAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
+        abort_if($attempt->integrity_stopped_at, 423, 'This test is stopped pending instructor review.');
         if ($attempt->status !== QuizAttempt::STATUS_IN_PROGRESS || $attempt->submitted_at) {
             throw ValidationException::withMessages([
                 'quiz' => 'This quiz attempt has already been submitted.',
@@ -220,6 +225,7 @@ class QuizAttemptService
         ])->save();
 
         return $answer;
+        });
     }
 
     public function submit(QuizAttempt $attempt, Quiz $quiz): QuizAttempt
@@ -229,6 +235,9 @@ class QuizAttemptService
         }
 
         return DB::transaction(function () use ($attempt, $quiz): QuizAttempt {
+            $attempt = QuizAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
+            abort_if($attempt->integrity_stopped_at, 423, 'This test is stopped pending instructor review.');
+            if ($attempt->submitted_at || $attempt->status !== QuizAttempt::STATUS_IN_PROGRESS) return $attempt;
             $questions = $this->publishedQuestions($quiz);
             foreach ($questions->filter(fn (QuizQuestion $question): bool => $question->acceptsTextAnswer()) as $question) {
                 QuizAnswer::firstOrCreate([
@@ -300,7 +309,7 @@ class QuizAttemptService
 
     public function isExpired(QuizAttempt $attempt): bool
     {
-        return $attempt->expires_at !== null && now()->greaterThanOrEqualTo($attempt->expires_at);
+        return !$attempt->integrity_stopped_at && $attempt->expires_at !== null && now()->greaterThanOrEqualTo($attempt->expires_at);
     }
 
     public function secondsRemaining(QuizAttempt $attempt): ?int

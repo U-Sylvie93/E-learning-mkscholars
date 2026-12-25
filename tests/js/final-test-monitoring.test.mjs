@@ -3,19 +3,23 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 const source = fs.readFileSync('public/js/final-test-monitoring.js', 'utf8');
-function setup(preflight, mediaWorks = true, createDetector = async () => ({detect: async () => [{}], close() {}})) {
+function setup(preflight, mediaWorks = true, createDetector = async () => ({detect: async () => [{}], close() {}}), autoStop = false) {
     const warning = {};
+    const dialogListeners = {};
+    const dialog = {open: false, showModal() { this.open = true; }, close() {this.open=false;}, addEventListener(type, fn) {dialogListeners[type]=fn;}};
+    const heading = {}, message = {}, dismiss = {addEventListener() {}};
+    const form = {hidden: false, setAttribute() {}};
     const listeners = {}, video = {readyState: 2, play: async () => {}}, status = {}, face = {}, button = {}, input = {value: '0'};
     const requests = [], constraints = [];
     const track = {readyState: 'live', muted: false, stop() {}, addEventListener() {}};
     let tick, now = 100000;
     class FakeDate extends Date { static now() { return now; } }
-    const panel = {dataset: {preflight: preflight ? '1' : '0', endpoint: '/monitoring'}, querySelector: s => ({video, button, '[data-monitoring-status]': status, '[data-face-status]': face, '[data-integrity-warning]': warning}[s])};
+    const panel = {dataset: {autoStop: autoStop ? '1' : '0', preflight: preflight ? '1' : '0', endpoint: '/monitoring'}, querySelector: s => ({video, button, '[data-monitoring-status]': status, '[data-face-status]': face, '[data-integrity-warning]': warning, '[data-supervision-dialog]': dialog, '[data-dialog-title]': heading, '[data-dialog-message]': message, '[data-dialog-dismiss]': dismiss}[s])};
     button.addEventListener = (_, fn) => { button.click = fn; };
-    const document = {hidden: false, querySelector: s => s === '[data-monitoring]' ? panel : s === '[data-camera-checked]' ? input : {content: 'csrf'}, querySelectorAll: () => [input], addEventListener: (key, fn) => { listeners[key] = fn; }};
+    const document = {hidden: false, querySelector: s => s === '[data-monitoring]' ? panel : s === '[data-camera-checked]' ? input : s === '[data-quiz-guard]' ? form : {content: 'csrf'}, querySelectorAll: () => [input], addEventListener: (key, fn) => { listeners[key] = fn; }};
     const context = {document, window: {addEventListener() {}, mkCreateFaceDetector: createDetector}, navigator: {onLine: true, mediaDevices: {getUserMedia: async options => { constraints.push(options); if (!mediaWorks) throw Error(); return {getTracks: () => [track], getVideoTracks: () => [track]}; }}}, crypto: {randomUUID: () => 'uuid'}, fetch: async (_, options) => { requests.push(JSON.parse(options.body)); return {ok: true}; }, setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, Date: FakeDate, location: {reload() {}}};
     vm.runInNewContext(source, context);
-    return {button, input, listeners, requests, constraints, status, document, warning, face, tick: () => tick(), advance: ms => { now += ms; }};
+    return {button, input, listeners, requests, constraints, status, document, warning, face, form, panel, dialog, heading, message, dialogListeners, tick: () => tick(), advance: ms => { now += ms; }};
 }
 test('preflight blocks start until camera succeeds and requests no audio', async () => {
     const app = setup(true); let blocked = false;
@@ -75,4 +79,30 @@ test('detector loading errors are technical events and reconnect retries', async
     assert.equal(app.requests.some(e => e.type === 'no_face'), false);
     await app.button.click(); await app.tick();
     assert.match(app.face.textContent, /1 face detected/);
+});
+
+test('warning popup precedes sustained multiple-face stop and blocks answering', async () => {
+    const app = setup(false, true, async () => ({detect: async () => [{}, {}], close() {}}), true);
+    await settle(); await app.tick(); app.advance(1000); await app.tick();
+    assert.equal(app.dialog.open, true);
+    assert.match(app.heading.textContent, /Only one person/);
+    assert.equal(app.form.hidden, false);
+    app.advance(2000); await app.tick(); await settle();
+    assert.equal(app.panel.dataset.stopped, '1');
+    assert.equal(app.form.hidden, true);
+    assert.match(app.message.textContent, /saving the stop/);
+    assert.ok(app.requests.some(e => e.type === 'multiple_faces'));
+    let blocked = false; app.listeners.submit({preventDefault() {blocked=true;}});
+    assert.equal(blocked, true);
+    let canceled = false; app.dialogListeners.cancel({preventDefault() {canceled=true;}});
+    assert.equal(canceled, true);
+});
+test('a brief face absence recovers without stopping the attempt', async () => {
+    let faces = [];
+    const app = setup(false, true, async () => ({detect: async () => faces, close() {}}), true);
+    await settle(); await app.tick(); app.advance(2000); await app.tick();
+    assert.match(app.heading.textContent, /Return to the camera/);
+    faces = [{}]; app.advance(1000); await app.tick(); app.advance(10000); await app.tick();
+    assert.equal(app.form.hidden, false);
+    assert.equal(app.requests.some(e => e.type === 'no_face'), false);
 });

@@ -1762,6 +1762,9 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
             return redirect()->route('student.quizzes.show', ['quiz' => $quiz, 'attempt' => $attempt->id]);
         }
 
+        if ($attempt->integrity_stopped_at) {
+            return view('student.quiz-stopped', compact('attempt', 'quiz', 'course'));
+        }
         if ($quizAttemptService->isExpired($attempt)) {
             $quizAttemptService->submit($attempt, $quiz);
 
@@ -3346,7 +3349,9 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
             'type' => ['required', Rule::in(['camera_ready', 'camera_unavailable', 'camera_interrupted', 'tab_hidden', 'no_face', 'multiple_faces', 'face_detection_unavailable'])],
             'duration_seconds' => ['required', 'integer', 'min:0', 'max:86400'],
         ]);
-        $attempt->monitoringEvents()->firstOrCreate(['event_key' => $data['event_key']], $data);
+        if (app(\App\Services\ExamSupervisionService::class)->record($attempt, $data)) {
+            return response()->json(['stopped' => true]);
+        }
         $incidents = $attempt->monitoringEvents()->where(function ($query) {
             $query->whereIn('type', ['no_face', 'multiple_faces'])->orWhere(function ($query) { $query->where('type', 'tab_hidden')->where('duration_seconds', '>', 0); });
         })->count();
@@ -3356,6 +3361,11 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         return response()->noContent();
     })->middleware(['role:'.User::ROLE_STUDENT, 'throttle:60,1'])->name('student.monitoring.store');
 
+
+    Route::post('/instructor/quiz-attempts/{attempt}/resume-supervision', function (QuizAttempt $attempt) {
+        app(\App\Services\ExamSupervisionService::class)->resume($attempt, Auth::user());
+        return back()->with('status', 'Attempt resumed. The stopped interval has been restored to the timer.');
+    })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.supervision.resume');
 
     Route::post('/instructor/quiz-attempts/{attempt}/integrity-decision', function (Request $request, QuizAttempt $attempt) {
         $data = $request->validate(['outcome' => ['required', Rule::in(['clear', 'warning', 'deduction'])], 'deduction' => ['required', 'integer', 'min:0', 'max:100'], 'reason' => ['required', 'string', 'max:2000'], 'fair_review' => ['accepted']]);
