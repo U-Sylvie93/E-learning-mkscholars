@@ -9,11 +9,12 @@ export async function createDetector() {
     });
     let lastTime = -1, objectTime = -1, objects = null;
     return {
-        async enableObjects() {
+        async enableObjects(options = {}) {
             if (objects) return;
             objects = await ObjectDetector.createFromOptions(files, {
                 baseOptions: {modelAssetPath: new URL('../models/efficientdet_lite0.tflite', import.meta.url).href, delegate: 'CPU'},
-                runningMode: 'VIDEO', scoreThreshold: 0.55, maxResults: 5, categoryAllowlist: ['cell phone', 'book'],
+                runningMode: 'VIDEO', scoreThreshold: 0.55, maxResults: options.broad ? 20 : 5,
+                ...(options.broad ? {categoryDenylist: ['person']} : {categoryAllowlist: ['cell phone', 'book']}),
             });
         },
         detectObjects(video) {

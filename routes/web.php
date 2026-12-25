@@ -3346,8 +3346,10 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         abort_unless($attempt->status === QuizAttempt::STATUS_IN_PROGRESS && ! $attempt->submitted_at, 409);
         $data = $request->validate([
             'event_key' => ['required', 'uuid'],
-            'type' => ['required', Rule::in(['camera_ready', 'camera_unavailable', 'camera_interrupted', 'tab_hidden', 'no_face', 'multiple_faces', 'face_detection_unavailable', 'object_detection_unavailable', 'phone_detected', 'book_detected', 'warning_no_face', 'warning_multiple_faces', 'warning_phone', 'warning_book'])],
+            'type' => ['required', Rule::in(['camera_ready', 'camera_unavailable', 'camera_interrupted', 'tab_hidden', 'no_face', 'multiple_faces', 'face_detection_unavailable', 'object_detection_unavailable', 'phone_detected', 'book_detected', 'warning_no_face', 'warning_multiple_faces', 'warning_phone', 'warning_book', 'warning_object', 'new_object_detected', 'object_baseline'])],
             'duration_seconds' => ['required', 'integer', 'min:0', 'max:86400'],
+            'baseline_labels' => ['required_if:type,object_baseline', 'array', 'max:80'],
+            'baseline_labels.*' => ['string', 'max:40'],
         ]);
         if (app(\App\Services\ExamSupervisionService::class)->record($attempt, $data)) {
             return response()->json(['stopped' => true]);
@@ -3358,7 +3360,10 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         if ($incidents >= 3) {
             QuizAttempt::whereKey($attempt->id)->where('monitoring_review', 'unreviewed')->update(['monitoring_review' => 'follow_up_needed']);
         }
-        if ($data['type'] === 'camera_ready' || str_starts_with($data['type'], 'warning_')) return response()->json(['warning_used' => $attempt->fresh()->supervision_warned_at !== null]);
+        if ($data['type'] === 'camera_ready' || $data['type'] === 'object_baseline' || str_starts_with($data['type'], 'warning_')) {
+            $attempt->refresh();
+            return response()->json(['warning_used' => $attempt->supervision_warned_at !== null, 'baseline_labels' => $attempt->supervision_scene_baseline]);
+        }
         return response()->noContent();
     })->middleware(['role:'.User::ROLE_STUDENT, 'throttle:60,1'])->name('student.monitoring.store');
 

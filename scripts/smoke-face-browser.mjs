@@ -56,7 +56,7 @@ try {
         const canvas = document.createElement('canvas'); canvas.width=320; canvas.height=240; canvas.currentTime=1;
         const ctx = canvas.getContext('2d'); ctx.fillStyle='white'; ctx.fillRect(0,0,320,240);
         const counts = {blank: detector.detect(canvas).length};
-        await detector.enableObjects();
+        await detector.enableObjects({broad:true});
         counts.blankObjects = detector.detectObjects(canvas).length;
         if (${Boolean(fixture) && !objectFixture}) {
             const img = new Image(); img.crossOrigin='anonymous'; img.src=${JSON.stringify(fixtureData)}; await img.decode();

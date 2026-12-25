@@ -197,6 +197,20 @@ class FinalCourseTestTest extends TestCase
         $this->assertSame(1, \App\Models\AppNotification::where('user_id',$instructor->id)->where('category','quiz')->count());
     }
 
+    public function test_scene_reference_is_immutable_and_new_object_stops_for_review(): void
+    {
+        [$instructor,$course] = $this->courseScenario(); $student=$this->enrolledStudent($course); $quiz=$this->finalTest($course);
+        $attempt=QuizAttempt::create(['quiz_id'=>$quiz->id,'user_id'=>$student->id,'camera_monitoring'=>true,'integrity_auto_stop'=>true,'supervision_new_objects'=>true,'started_at'=>now(),'status'=>QuizAttempt::STATUS_IN_PROGRESS]);
+        $url=route('student.monitoring.store',$attempt); $this->actingAs($student);
+        $data=['event_key'=>(string) \Illuminate\Support\Str::uuid(),'type'=>'object_baseline','duration_seconds'=>0,'baseline_labels'=>['chair','cell phone','person']];
+        $this->postJson($url,$data)->assertOk()->assertJson(['baseline_labels'=>['chair']]);
+        $data['event_key']=(string) \Illuminate\Support\Str::uuid(); $data['baseline_labels']=['chair','remote'];
+        $this->postJson($url,$data)->assertOk()->assertJson(['baseline_labels'=>['chair']]);
+        $this->postJson($url,['event_key'=>(string) \Illuminate\Support\Str::uuid(),'type'=>'new_object_detected','duration_seconds'=>8])->assertOk()->assertJson(['stopped'=>true]);
+        $this->assertSame('new_object_detected',$attempt->fresh()->integrity_stop_reason);
+        $this->assertSame(1, \App\Models\AppNotification::where('user_id',$instructor->id)->where('category','quiz')->count());
+    }
+
     public function test_integrity_deduction_is_reviewed_reversible_and_not_cumulative(): void
     {
         [$instructor, $course] = $this->courseScenario();

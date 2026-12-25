@@ -20,6 +20,20 @@
     if (warnedOnce) rememberWarning();
     else if (warning) warning.textContent = 'One warning available for this attempt';
     const objectChecks = panel.dataset.objectChecks === '1';
+    const newObjectChecks = panel.dataset.newObjectChecks === '1';
+    let sceneBaseline = null, baselineSamples = 0;
+    const baselineCandidates = new Set();
+    const baselineKey = 'mk-exam-baseline-' + panel.dataset.attemptId;
+    try {
+        const saved = JSON.parse(panel.dataset.sceneBaseline || 'null');
+        const cached = panel.dataset.attemptId ? JSON.parse(window.sessionStorage?.getItem(baselineKey) || 'null') : null;
+        const chosen = saved ?? cached;
+        if (Array.isArray(chosen)) sceneBaseline = chosen.filter(x=>typeof x === 'string');
+    } catch {}
+    const rememberBaseline = labels => {
+        sceneBaseline = labels.filter(x=>typeof x === 'string' && !['person','cell phone','book'].includes(x));
+        try { if (panel.dataset.attemptId) window.sessionStorage?.setItem(baselineKey, JSON.stringify(sceneBaseline)); } catch {}
+    };
     const objectStatus = panel.querySelector('[data-object-status]');
     let objectReady = false, objectLabels = [], lastObjectCheck = 0;
     let intentionalNavigation = false;
@@ -72,6 +86,7 @@
                 if (response.status === 200) {
                     const result = await response.json();
                     if (result.warning_used) rememberWarning();
+                    if (Array.isArray(result.baseline_labels)) rememberBaseline(result.baseline_labels);
                     if (result.stopped) stopAttempt(true);
                 }
                 queue.shift();
@@ -79,9 +94,9 @@
         } catch { status.textContent = 'Connection interrupted. Monitoring logs will retry while this page stays open.'; }
         finally { flushing = false; }
     };
-    const log = (type, seconds = 0) => {
+    const log = (type, seconds = 0, extra = {}) => {
         if (preflight || leaving) return;
-        if (queue.length < 100) queue.push({event_key: crypto.randomUUID(), type, duration_seconds: Math.min(86400, Math.max(0, Math.round(seconds)))});
+        if (queue.length < 100) queue.push({event_key: crypto.randomUUID(), type, duration_seconds: Math.min(86400, Math.max(0, Math.round(seconds))), ...extra});
         flush();
     };
     const checked = ready => document.querySelectorAll('[data-camera-checked]').forEach(input => input.value = ready ? '1' : '0');
@@ -133,7 +148,8 @@
             if (objectChecks && detector?.enableObjects) {
                 if (objectStatus) objectStatus.textContent = 'Loading private phone and book checks…';
                 try {
-                    await detector.enableObjects(); objectReady = true;
+                    await detector.enableObjects({broad:newObjectChecks}); objectReady = true;
+                    if (newObjectChecks && sceneBaseline !== null) log('object_baseline', 0, {baseline_labels: sceneBaseline});
                     if (objectStatus) objectStatus.textContent = 'Phone and book checks active · keep prohibited items out of view';
                 } catch {
                     objectReady = false;
@@ -178,28 +194,38 @@
                 lastObjectCheck = Date.now();
                 try {
                     const labels = await detector.detectObjects(video);
-                    if (labels !== null) objectLabels = labels;
+                    if (labels !== null) {
+                        objectLabels = labels;
+                        if (newObjectChecks && sceneBaseline === null) {
+                            labels.filter(x=>!['person','cell phone','book'].includes(x)).forEach(x=>baselineCandidates.add(x));
+                            baselineSamples++;
+                            if (baselineSamples >= 3) {
+                                rememberBaseline([...baselineCandidates]);
+                                log('object_baseline', 0, {baseline_labels: sceneBaseline});
+                            }
+                        }
+                    }
                 } catch {
                     objectReady = false; objectLabels = [];
                     if (objectStatus) objectStatus.textContent = 'Object checks interrupted. Reconnect to retry; face checks continue.';
                     log('object_detection_unavailable');
                 }
             }
-            const objectType = objectLabels.includes('cell phone') ? 'phone_detected' : objectLabels.includes('book') ? 'book_detected' : '';
-            if (objectReady && objectStatus) objectStatus.textContent = objectType ? (objectType === 'phone_detected' ? 'Possible phone visible' : 'Possible book visible') + ' · remove it from view' : 'Phone and book checks active';
+            const objectType = objectLabels.includes('cell phone') ? 'phone_detected' : objectLabels.includes('book') ? 'book_detected' : newObjectChecks && sceneBaseline !== null && objectLabels.some(x=>x !== 'person' && !sceneBaseline.includes(x)) ? 'new_object_detected' : '';
+            if (objectReady && objectStatus) objectStatus.textContent = objectType ? (objectType === 'phone_detected' ? 'Possible phone visible' : objectType === 'book_detected' ? 'Possible book visible' : 'New object detected') + ' · remove it from view' : newObjectChecks ? (sceneBaseline === null ? 'Setup scan: keep the camera still and loose items out of view…' : 'New-object checks active · keep the camera fixed') : 'Phone and book checks active';
             const type = objectType || (faces.length === 0 ? 'no_face' : faces.length > 1 ? 'multiple_faces' : '');
             if (type !== faceType) { faceType = type; faceSince = Date.now(); earlyWarning = false; }
-            const objectIssue = type === 'phone_detected' || type === 'book_detected';
+            const objectIssue = ['phone_detected','book_detected','new_object_detected'].includes(type);
             const warningDelay = objectIssue ? 3000 : type === 'no_face' ? 2000 : 1000;
             const stopDelay = objectIssue ? 8000 : type === 'multiple_faces' ? 3000 : 10000;
             if (!preflight && type && !warnedOnce && !earlyWarning && Date.now() - faceSince >= warningDelay) {
                 earlyWarning = true;
                 warningGraceUntil = Date.now() + (stopDelay - warningDelay);
                 rememberWarning();
-                const warningType = objectIssue ? (type === 'phone_detected' ? 'warning_phone' : 'warning_book') : 'warning_' + type;
+                const warningType = objectIssue ? (type === 'phone_detected' ? 'warning_phone' : type === 'book_detected' ? 'warning_book' : 'warning_object') : 'warning_' + type;
                 log(warningType, (Date.now() - faceSince) / 1000);
                 showDialog(objectIssue ? 'Remove the item from camera view' : type === 'no_face' ? 'Return to the camera view' : 'Only one person may be visible',
-                    (objectIssue ? 'A possible phone or book is visible. Put it away now.' : type === 'no_face' ? 'Your face is not visible. Check your position and lighting.' : 'More than one face is visible. Ask the other person to leave the camera view.') +
+                    (objectIssue ? 'An item has been detected in the camera view. Remove it now.' : type === 'no_face' ? 'Your face is not visible. Check your position and lighting.' : 'More than one face is visible. Ask the other person to leave the camera view.') +
                     ' This is your only warning for this attempt.' + (autoStop ? ' If this continues, or another sustained incident occurs, the test will stop and your instructor will be notified.' : ' Your instructor may review this incident.'));
             }
             if (type && Date.now() >= warningGraceUntil && Date.now() - faceSince >= stopDelay && Date.now() - lastFaceEvent >= 30000) {
