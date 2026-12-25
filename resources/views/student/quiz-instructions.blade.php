@@ -59,8 +59,8 @@
                     </div>
                 </dl>
 
-                <div class="mt-8 rounded-mk-md border border-mk-gold/40 bg-mk-goldSoft/50 p-5">
-                    <h2 class="text-lg font-black text-mk-navy">Important rules</h2>
+                <div class="mt-8 rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="text-lg font-black text-mk-navy">Before you begin</h2>
                     <ul class="mt-3 space-y-2 text-sm leading-6 text-slate-700">
                         <li>Timer starts only after you press {{ $startButtonLabel }}.</li>
                         <li>Each answer is saved when you click Save and Next.</li>

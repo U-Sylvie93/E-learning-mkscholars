@@ -124,6 +124,28 @@ class FinalCourseTestTest extends TestCase
             ->assertDontSee('Correct answer:');
     }
 
+    public function test_integrity_deduction_is_reviewed_reversible_and_not_cumulative(): void
+    {
+        [$instructor, $course] = $this->courseScenario();
+        $student = $this->enrolledStudent($course);
+        $quiz = $this->finalTest($course);
+        $attempt = QuizAttempt::create(['quiz_id' => $quiz->id, 'user_id' => $student->id, 'camera_monitoring' => true, 'integrity_policy_accepted' => true, 'score' => 8, 'total_points' => 10, 'percentage' => 80, 'status' => QuizAttempt::STATUS_PASSED, 'submitted_at' => now()]);
+        $url = route('instructor.integrity.decide', $attempt);
+        $data = ['outcome' => 'deduction', 'deduction' => 30, 'reason' => 'Confirmed unauthorized assistance after student discussion.', 'fair_review' => '1'];
+        $this->actingAs($student)->post($url, $data)->assertForbidden();
+        $this->actingAs($instructor)->post($url, array_diff_key($data, ['fair_review' => true]))->assertSessionHasErrors('fair_review');
+        $this->assertSame(80, $attempt->fresh()->percentage);
+        $this->post($url, $data)->assertRedirect();
+        $this->assertSame(50, $attempt->fresh()->percentage);
+        $this->post($url, $data)->assertRedirect();
+        $this->assertSame(50, $attempt->fresh()->percentage);
+        $this->assertSame(8, $attempt->fresh()->score);
+        $this->actingAs($student)->post(route('student.integrity.respond', $attempt), ['integrity_response' => 'Please review the circumstances.'])->assertRedirect();
+        $this->actingAs($instructor)->post($url, array_replace($data, ['outcome' => 'clear', 'deduction' => 0, 'reason' => 'Appeal accepted.']))->assertRedirect();
+        $this->assertSame(80, $attempt->fresh()->percentage);
+        $this->assertDatabaseCount('quiz_integrity_decisions', 3);
+    }
+
     public function test_normal_lesson_quiz_still_uses_quiz_wording(): void
     {
         [, $course] = $this->courseScenario();

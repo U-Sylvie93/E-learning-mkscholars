@@ -943,12 +943,12 @@
                     <h2 class="mt-4 text-xl font-extrabold text-mk-navy">Final Test</h2>
 
                     @if ($finalTest)
-                        <form method="POST" action="{{ route('instructor.monitoring.setting', $finalTest) }}" class="mt-4 rounded-lg border border-mk-gold p-4" data-testid="final-test-camera-settings">
+                        <form method="POST" action="{{ route('instructor.monitoring.setting', $finalTest) }}" class="mt-5 rounded-xl border border-slate-200 bg-slate-50/50 p-5" data-testid="final-test-camera-settings">
                             @csrf
                             <input type="hidden" name="camera_monitoring" value="0">
-                            <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="camera_monitoring" value="1" @checked($finalTest->camera_monitoring)> Enable camera for this final test</label>
-                            <p class="mt-2 text-sm">Students see a camera check and preview. No recordings or automatic penalties. Applies to new attempts; attempts already started keep their original setting.</p>
-                            <p class="mt-2 text-sm font-bold">Camera monitoring: {{ $finalTest->camera_monitoring ? 'Enabled' : 'Disabled' }}</p>
+                            <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="camera_monitoring" value="1" @checked($finalTest->camera_monitoring)> Enable exam supervision</label>
+                            <p class="mt-2 text-sm">Private camera preview, incident warnings and instructor review. Applies to new attempts. Confirmed misconduct can receive a formal warning or percentage-point deduction after the student has had an opportunity to respond.</p>
+                            <p class="mt-2 text-sm font-bold">Supervision: {{ $finalTest->camera_monitoring ? 'Enabled' : 'Disabled' }}</p>
                             <x-button type="submit" size="sm" class="mt-3">Save camera setting</x-button>
                         </form>
                         <div class="mt-4 rounded-lg border border-mk-gold/40 bg-mk-goldSoft/40 p-4">

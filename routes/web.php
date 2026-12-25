@@ -3347,9 +3347,27 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
             'duration_seconds' => ['required', 'integer', 'min:0', 'max:86400'],
         ]);
         $attempt->monitoringEvents()->firstOrCreate(['event_key' => $data['event_key']], $data);
+        $incidents = $attempt->monitoringEvents()->where(function ($query) {
+            $query->whereIn('type', ['no_face', 'multiple_faces'])->orWhere(function ($query) { $query->where('type', 'tab_hidden')->where('duration_seconds', '>', 0); });
+        })->count();
+        if ($incidents >= 3) {
+            QuizAttempt::whereKey($attempt->id)->where('monitoring_review', 'unreviewed')->update(['monitoring_review' => 'follow_up_needed']);
+        }
         return response()->noContent();
     })->middleware(['role:'.User::ROLE_STUDENT, 'throttle:60,1'])->name('student.monitoring.store');
 
+
+    Route::post('/instructor/quiz-attempts/{attempt}/integrity-decision', function (Request $request, QuizAttempt $attempt) {
+        $data = $request->validate(['outcome' => ['required', Rule::in(['clear', 'warning', 'deduction'])], 'deduction' => ['required', 'integer', 'min:0', 'max:100'], 'reason' => ['required', 'string', 'max:2000'], 'fair_review' => ['accepted']]);
+        app(\App\Services\QuizIntegrityService::class)->decide($attempt, Auth::user(), $data['outcome'], (int) $data['deduction'], $data['reason']);
+        return back()->with('status', 'Integrity decision saved and visible to the student.');
+    })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.integrity.decide');
+    Route::post('/student/quiz-attempts/{attempt}/integrity-response', function (Request $request, QuizAttempt $attempt) {
+        abort_unless($attempt->user_id === Auth::id() && $attempt->camera_monitoring && $attempt->submitted_at, 403);
+        $data = $request->validate(['integrity_response' => ['required', 'string', 'max:2000']]);
+        $attempt->forceFill($data)->save();
+        return back()->with('status', 'Your explanation or appeal has been saved for your instructor.');
+    })->middleware('role:'.User::ROLE_STUDENT)->name('student.integrity.respond');
     Route::post('/instructor/quiz-attempts/{attempt}/monitoring-review', function (Request $request, QuizAttempt $attempt) use ($abortUnlessInstructorOwnsCourse) {
         $course = $attempt->quiz->courseContext();
         abort_unless($course && $attempt->camera_monitoring, 404);

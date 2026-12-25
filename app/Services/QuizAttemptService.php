@@ -85,6 +85,7 @@ class QuizAttemptService
         }
 
         return QuizAttempt::create([
+            'integrity_policy_accepted' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'camera_monitoring' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'quiz_id' => $quiz->id,
             'user_id' => $user->id,
@@ -285,7 +286,7 @@ class QuizAttemptService
             $totalPoints = (int) $questions->sum('points');
             $score = (int) $attempt->answers()->whereIn('quiz_question_id', $questions->pluck('id'))->sum('points_awarded');
             $pending = $attempt->answers()->whereIn('quiz_question_id', $questions->filter(fn (QuizQuestion $question): bool => $question->acceptsTextAnswer())->pluck('id'))->whereNull('graded_at')->exists();
-            $percentage = $totalPoints > 0 ? (int) round($score / $totalPoints * 100) : 0;
+            $percentage = max(0, ($totalPoints > 0 ? (int) round($score / $totalPoints * 100) : 0) - $attempt->integrity_deduction);
             $attempt->update([
                 'score' => $score,
                 'total_points' => $totalPoints,

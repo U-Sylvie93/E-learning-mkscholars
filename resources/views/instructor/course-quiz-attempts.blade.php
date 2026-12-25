@@ -49,7 +49,7 @@
                                 @if ($attempt->camera_monitoring)
                                     <tr><td colspan="6" class="p-4 bg-slate-50">
                                         <details><summary class="font-bold">Camera monitoring: {{ str_replace('_', ' ', $attempt->monitoring_review) }}</summary>
-                                            <p>Browser-reported observations only. Missing events do not prove continuous monitoring. Times below are server receipt times. Grades are unchanged by review.</p>
+                                            <p>Browser-reported observations only. Missing events do not prove continuous monitoring. Times below are server receipt times. Review flags do not change grades. Use the integrity decision below only after considering the student’s explanation.</p>
                                             <ul class="my-3 max-h-60 overflow-auto">
                                                 @forelse ($attempt->monitoringEvents as $event)
                                                     <li>{{ $event->created_at }} — {{ str_replace('_', ' ', $event->type) }} ({{ $event->duration_seconds }}s)</li>
@@ -68,6 +68,9 @@
                                                 <label class="block">Review notes <textarea name="monitoring_notes" maxlength="2000" class="block w-full">{{ $attempt->monitoring_notes }}</textarea></label>
                                                 <x-button type="submit" size="sm">Save review</x-button>
                                             </form>
+                                            @if ($attempt->submitted_at)
+                                                @include('instructor.partials.integrity-decision')
+                                            @endif
                                         </details>
                                     </td></tr>
                                 @endif

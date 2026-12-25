@@ -8,6 +8,13 @@
     const faceStatus = panel.querySelector('[data-face-status]');
     const button = panel.querySelector('button');
     let stream, leaving = false, busy = false, detector, faceSince = 0, faceType = '', lastFaceEvent = 0;
+    const warning = panel.querySelector('[data-integrity-warning]');
+    let warnings = Number(panel.dataset.warningCount || 0);
+    const renderWarnings = () => {
+        if (warning && warnings) warning.textContent = warnings >= 3 ? warnings + ' incidents — instructor review recommended. No automatic penalty.' : 'Warning ' + warnings + ': stay visible and keep the exam tab open.';
+    };
+    const warn = () => { if (!preflight) { warnings++; renderWarnings(); } };
+    renderWarnings();
     const queue = [];
     let flushing = false;
     const flush = async () => {
@@ -78,7 +85,7 @@
     let hiddenAt = null;
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { hiddenAt = Date.now(); log('tab_hidden'); }
-        else if (hiddenAt) { log('tab_hidden', (Date.now() - hiddenAt) / 1000); hiddenAt = null; }
+        else if (hiddenAt) { warn(); log('tab_hidden', (Date.now() - hiddenAt) / 1000); hiddenAt = null; }
     });
     const interval = setInterval(async () => {
         flush();
@@ -90,6 +97,7 @@
             if (type !== faceType) { faceType = type; faceSince = Date.now(); }
             if (type && Date.now() - faceSince >= 10000 && Date.now() - lastFaceEvent >= 30000) {
                 status.textContent = type === 'no_face' ? 'No face detected. Check your camera position and lighting.' : 'Multiple faces detected. Please check your surroundings.';
+                warn();
                 log(type, (Date.now() - faceSince) / 1000);
                 lastFaceEvent = Date.now();
             }

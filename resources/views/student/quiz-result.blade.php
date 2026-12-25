@@ -11,6 +11,23 @@
                 <div class="mb-5 rounded-mk-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>
             @endif
 
+            @if ($attempt->camera_monitoring)
+                <section class="mb-5 rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="font-bold text-mk-navy">Exam integrity review</h2>
+                    <p class="mt-2 text-sm">Applied deduction: {{ $attempt->integrity_deduction }} percentage points. Your answer marks are preserved; the displayed percentage includes any deduction.</p>
+                    @foreach (\Illuminate\Support\Facades\DB::table('quiz_integrity_decisions')->where('quiz_attempt_id', $attempt->id)->orderBy('id')->get() as $decision)
+                        <p class="mt-2 text-sm">{{ $decision->created_at }} · {{ ucfirst($decision->outcome) }} · {{ $decision->deduction }} percentage points — {{ $decision->reason }}</p>
+                    @endforeach
+                    <form method="POST" action="{{ route('student.integrity.respond', $attempt) }}" class="mt-4">
+                        @csrf
+                        <label class="block text-sm font-semibold">Your explanation or appeal
+                            <textarea name="integrity_response" maxlength="2000" required rows="3" class="mt-2 block w-full rounded-lg border-slate-200">{{ $attempt->integrity_response }}</textarea>
+                        </label>
+                        <p class="my-2 text-xs text-slate-500">Your instructor can review this response and withdraw or revise a decision. Contact the institution for independent appeal review.</p>
+                        <x-button type="submit" size="sm">Send for instructor review</x-button>
+                    </form>
+                </section>
+            @endif
             <div class="rounded-mk-lg border border-slate-200 bg-white p-6 shadow-sm sm:p-8" data-testid="quiz-result">
                 <div class="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
                     <div>
