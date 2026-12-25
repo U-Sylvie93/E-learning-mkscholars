@@ -129,7 +129,7 @@ class FinalCourseTestTest extends TestCase
         [$instructor, $course] = $this->courseScenario();
         $student = $this->enrolledStudent($course);
         $quiz = $this->finalTest($course);
-        $attempt = QuizAttempt::create(['quiz_id' => $quiz->id, 'user_id' => $student->id, 'camera_monitoring' => true, 'integrity_policy_accepted' => true, 'score' => 8, 'total_points' => 10, 'percentage' => 80, 'status' => QuizAttempt::STATUS_PASSED, 'submitted_at' => now()]);
+        $attempt = QuizAttempt::create(['quiz_id' => $quiz->id, 'user_id' => $student->id, 'camera_monitoring' => true, 'integrity_policy_accepted' => true, 'started_at' => now()->subMinutes(10), 'score' => 8, 'total_points' => 10, 'percentage' => 80, 'status' => QuizAttempt::STATUS_PASSED, 'submitted_at' => now()]);
         $url = route('instructor.integrity.decide', $attempt);
         $data = ['outcome' => 'deduction', 'deduction' => 30, 'reason' => 'Confirmed unauthorized assistance after student discussion.', 'fair_review' => '1'];
         $this->actingAs($student)->post($url, $data)->assertForbidden();
