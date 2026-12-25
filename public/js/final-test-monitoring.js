@@ -43,14 +43,31 @@
         flush();
     };
     const checked = ready => document.querySelectorAll('[data-camera-checked]').forEach(input => input.value = ready ? '1' : '0');
-    if ('FaceDetector' in window) {
-        try { detector = new window.FaceDetector({fastMode: true, maxDetectedFaces: 3}); } catch {}
-    }
-    faceStatus.textContent = detector ? 'Face-presence checks run on this device; detection can be inaccurate.' : 'Face-presence detection is unavailable in this browser. Only camera and tab events are monitored.';
+    let detectorLoading = null;
+    const loadDetector = async () => {
+        if (detector) return;
+        if (detectorLoading) return detectorLoading;
+        faceStatus.textContent = 'Loading private face detection…';
+        detectorLoading = (async () => {
+            try {
+                const factory = window.mkCreateFaceDetector || (await import(panel.dataset.faceModule)).createDetector;
+                const loaded = await factory();
+                if (leaving) { loaded.close(); return; }
+                detector = loaded;
+                faceSince = 0; faceType = ''; lastFaceEvent = 0;
+                faceStatus.textContent = 'Face detection ready. Waiting for a camera frame…';
+            } catch {
+                faceStatus.textContent = 'Face detection could not load. Check your connection and reconnect the camera to retry. Camera and tab events continue.';
+                log('face_detection_unavailable');
+            } finally { detectorLoading = null; }
+        })();
+        return detectorLoading;
+    };
     const start = async () => {
         if (busy) return;
         busy = true;
         checked(false);
+        faceSince = 0; faceType = '';
         try {
             stream?.getTracks().forEach(track => track.stop());
             stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 320}, height: {ideal: 240}}, audio: false});
@@ -70,6 +87,7 @@
                 track.addEventListener('mute', interrupted);
                 track.addEventListener('unmute', () => { checked(true); status.textContent = 'Camera connected.'; log('camera_ready'); });
             });
+            await loadDetector();
         } catch {
             status.textContent = 'Camera unavailable. Allow camera access in your browser and reconnect, or contact your instructor.';
             log('camera_unavailable');
@@ -84,28 +102,31 @@
     });
     let hiddenAt = null;
     document.addEventListener('visibilitychange', () => {
+        faceSince = 0; faceType = '';
         if (document.hidden) { hiddenAt = Date.now(); log('tab_hidden'); }
         else if (hiddenAt) { warn(); log('tab_hidden', (Date.now() - hiddenAt) / 1000); hiddenAt = null; }
     });
     const interval = setInterval(async () => {
         flush();
-        if (!detector || busy || document.hidden || video.readyState < 2) return;
+        if (!detector || busy || leaving || document.hidden || video.readyState < 2 || !stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted)) { faceSince = 0; faceType = ''; return; }
         busy = true;
         try {
             const faces = await detector.detect(video);
+            if (faces === null) return;
+            faceStatus.textContent = faces.length === 1 ? '1 face detected · monitoring active' : faces.length === 0 ? 'No face visible · return to the camera view' : faces.length + ' faces detected · only the student should be visible';
             const type = faces.length === 0 ? 'no_face' : faces.length > 1 ? 'multiple_faces' : '';
             if (type !== faceType) { faceType = type; faceSince = Date.now(); }
-            if (type && Date.now() - faceSince >= 10000 && Date.now() - lastFaceEvent >= 30000) {
+            if (type && Date.now() - faceSince >= (type === 'multiple_faces' ? 3000 : 10000) && Date.now() - lastFaceEvent >= 30000) {
                 status.textContent = type === 'no_face' ? 'No face detected. Check your camera position and lighting.' : 'Multiple faces detected. Please check your surroundings.';
                 warn();
                 log(type, (Date.now() - faceSince) / 1000);
                 lastFaceEvent = Date.now();
             }
-        } catch { detector = null; faceStatus.textContent = 'Face checks unavailable. Camera and tab monitoring continue.'; log('face_detection_unavailable'); }
+        } catch { detector?.close(); detector = null; faceStatus.textContent = 'Face detection interrupted. Reconnect the camera to retry.'; log('face_detection_unavailable'); }
         finally { busy = false; }
-    }, 3000);
-    window.addEventListener('pagehide', () => { leaving = true; clearInterval(interval); stream?.getTracks().forEach(track => track.stop()); });
+    }, 1000);
+    window.addEventListener('pagehide', () => { leaving = true; clearInterval(interval); detector?.close(); detector = null; stream?.getTracks().forEach(track => track.stop()); });
     window.addEventListener('online', flush);
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-    if (!preflight) { if (!detector) log('face_detection_unavailable'); start(); }
+    if (!preflight) start();
 })();

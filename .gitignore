@@ -64,3 +64,6 @@ Thumbs.db
 *.backup-*
 *.bak
 *.old
+
+# Generated self-hosted face detector runtime
+/public/vendor/mediapipe/

@@ -34,6 +34,12 @@ jobs:
           php artisan view:cache
       - run: php artisan test --filter='GuidedQuizExamModeTest|FinalCourseTestTest'
       - run: node --test tests/js/final-test-monitoring.test.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm run prepare-face-assets
+      - name: Run face model in real Chromium
+        env:
+          CHROME_BIN: google-chrome
+        run: node scripts/smoke-face-browser.mjs
 
   deploy:
     needs: validate

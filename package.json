@@ -3,9 +3,11 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "vite build"
+        "build": "npm run prepare-face-assets && vite build",
+        "prepare-face-assets": "node scripts/prepare-face-assets.mjs"
     },
     "dependencies": {
+        "@mediapipe/tasks-vision": "0.10.21",
         "axios": "^1.7.9",
         "pdfjs-dist": "^4.8.69"
     },

@@ -1,4 +1,5 @@
 <IfModule mod_mime.c>
+    AddType application/wasm .wasm
     AddType application/javascript .mjs
     AddType application/javascript .js
 </IfModule>
