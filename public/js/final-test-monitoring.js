@@ -9,13 +9,20 @@
     const button = panel.querySelector('button');
     let stream, leaving = false, busy = false, detector, faceSince = 0, faceType = '', lastFaceEvent = 0;
     const warning = panel.querySelector('[data-integrity-warning]');
-    let warnings = Number(panel.dataset.warningCount || 0);
-    const renderWarnings = () => {
-        if (warning && warnings) warning.textContent = warnings >= 3 ? warnings + ' incidents — instructor review recommended. No automatic penalty.' : 'Warning ' + warnings + ': stay visible and keep the exam tab open.';
+    let warnedOnce = panel.dataset.warningUsed === '1';
+    const warningKey = 'mk-exam-warning-' + panel.dataset.attemptId;
+    try { if (panel.dataset.attemptId && window.sessionStorage?.getItem(warningKey)) warnedOnce = true; } catch {}
+    const rememberWarning = () => {
+        warnedOnce = true;
+        try { if (panel.dataset.attemptId) window.sessionStorage?.setItem(warningKey, '1'); } catch {}
+        if (warning) warning.textContent = 'Warning used · another sustained incident will stop this attempt';
     };
-    const warn = () => { if (!preflight) { warnings++; renderWarnings(); } };
-    renderWarnings();
-    let stopped = false, earlyWarning = false;
+    if (warnedOnce) rememberWarning();
+    else if (warning) warning.textContent = 'One warning available for this attempt';
+    const objectChecks = panel.dataset.objectChecks === '1';
+    const objectStatus = panel.querySelector('[data-object-status]');
+    let objectReady = false, objectLabels = [], lastObjectCheck = 0;
+    let stopped = false, earlyWarning = false, warningGraceUntil = 0;
     const autoStop = panel.dataset.autoStop === '1';
     const dialog = panel.querySelector('[data-supervision-dialog]');
     const dismiss = panel.querySelector('[data-dialog-dismiss]');
@@ -39,7 +46,7 @@
         button.disabled = true;
         status.textContent = 'Test stopped — instructor review required.';
         showDialog('Your final test has been stopped', confirmed
-            ? 'A sustained camera incident raised a suspected exam integrity issue. Your instructor has been notified. Previously saved answers are preserved. Only your instructor can resume the attempt. This is not a finding that you cheated.'
+            ? 'A sustained supervision incident raised a suspected exam integrity issue. Your instructor has been notified. Previously saved answers are preserved. Only your instructor can resume the attempt. This is not a finding that you cheated.'
             : 'A sustained camera incident raised a suspected exam integrity issue. Answering is stopped. We are saving the stop and notifying your instructor; if offline, keep this page open and reconnect. This is not a finding that you cheated.');
         stream?.getTracks().forEach(track => track.stop());
     };
@@ -62,6 +69,7 @@
                 }
                 if (response.status === 200) {
                     const result = await response.json();
+                    if (result.warning_used) rememberWarning();
                     if (result.stopped) stopAttempt(true);
                 }
                 queue.shift();
@@ -99,10 +107,10 @@
         if (busy || stopped) return;
         busy = true;
         checked(false);
-        faceSince = 0; faceType = '';
+        faceSince = 0; faceType = ''; objectLabels = [];
         try {
             stream?.getTracks().forEach(track => track.stop());
-            stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 320}, height: {ideal: 240}}, audio: false});
+            stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 640}, height: {ideal: 480}}, audio: false});
             video.srcObject = stream;
             await video.play();
             checked(true);
@@ -120,6 +128,17 @@
                 track.addEventListener('unmute', () => { checked(true); status.textContent = 'Camera connected.'; log('camera_ready'); });
             });
             await loadDetector();
+            if (objectChecks && detector?.enableObjects) {
+                if (objectStatus) objectStatus.textContent = 'Loading private phone and book checks…';
+                try {
+                    await detector.enableObjects(); objectReady = true;
+                    if (objectStatus) objectStatus.textContent = 'Phone and book checks active · keep prohibited items out of view';
+                } catch {
+                    objectReady = false;
+                    if (objectStatus) objectStatus.textContent = 'Object checks could not load. Reconnect to retry; face checks continue.';
+                    log('object_detection_unavailable');
+                }
+            }
         } catch {
             status.textContent = 'Camera unavailable. Allow camera access in your browser and reconnect, or contact your instructor.';
             log('camera_unavailable');
@@ -137,7 +156,7 @@
     document.addEventListener('visibilitychange', () => {
         faceSince = 0; faceType = '';
         if (document.hidden) { hiddenAt = Date.now(); log('tab_hidden'); }
-        else if (hiddenAt) { warn(); log('tab_hidden', (Date.now() - hiddenAt) / 1000); hiddenAt = null; }
+        else if (hiddenAt) { log('tab_hidden', (Date.now() - hiddenAt) / 1000); hiddenAt = null; }
     });
     const interval = setInterval(async () => {
         flush();
@@ -147,17 +166,36 @@
             const faces = await detector.detect(video);
             if (faces === null) return;
             faceStatus.textContent = faces.length === 1 ? '1 face detected · monitoring active' : faces.length === 0 ? 'No face visible · return to the camera view' : faces.length + ' faces detected · only the student should be visible';
-            const type = faces.length === 0 ? 'no_face' : faces.length > 1 ? 'multiple_faces' : '';
-            if (type !== faceType) { faceType = type; faceSince = Date.now(); earlyWarning = false; }
-            if (!preflight && type && !earlyWarning && Date.now() - faceSince >= (type === 'no_face' ? 2000 : 1000)) {
-                earlyWarning = true;
-                showDialog(type === 'no_face' ? 'Return to the camera view' : 'Only one person may be visible',
-                    (type === 'no_face' ? 'Your face is not visible. Check your camera position and lighting.' : 'More than one face is visible. Ask the other person to leave the camera view.') +
-                    (autoStop ? ' If this continues, your test will stop and your instructor will be notified.' : ' This incident may be reviewed by your instructor.'));
+            if (objectReady && Date.now() - lastObjectCheck >= 2000) {
+                lastObjectCheck = Date.now();
+                try {
+                    const labels = await detector.detectObjects(video);
+                    if (labels !== null) objectLabels = labels;
+                } catch {
+                    objectReady = false; objectLabels = [];
+                    if (objectStatus) objectStatus.textContent = 'Object checks interrupted. Reconnect to retry; face checks continue.';
+                    log('object_detection_unavailable');
+                }
             }
-            if (type && Date.now() - faceSince >= (type === 'multiple_faces' ? 3000 : 10000) && Date.now() - lastFaceEvent >= 30000) {
-                status.textContent = type === 'no_face' ? 'No face detected. Check your camera position and lighting.' : 'Multiple faces detected. Please check your surroundings.';
-                warn();
+            const objectType = objectLabels.includes('cell phone') ? 'phone_detected' : objectLabels.includes('book') ? 'book_detected' : '';
+            if (objectReady && objectStatus) objectStatus.textContent = objectType ? (objectType === 'phone_detected' ? 'Possible phone visible' : 'Possible book visible') + ' · remove it from view' : 'Phone and book checks active';
+            const type = objectType || (faces.length === 0 ? 'no_face' : faces.length > 1 ? 'multiple_faces' : '');
+            if (type !== faceType) { faceType = type; faceSince = Date.now(); earlyWarning = false; }
+            const objectIssue = type === 'phone_detected' || type === 'book_detected';
+            const warningDelay = objectIssue ? 3000 : type === 'no_face' ? 2000 : 1000;
+            const stopDelay = objectIssue ? 8000 : type === 'multiple_faces' ? 3000 : 10000;
+            if (!preflight && type && !warnedOnce && !earlyWarning && Date.now() - faceSince >= warningDelay) {
+                earlyWarning = true;
+                warningGraceUntil = Date.now() + (stopDelay - warningDelay);
+                rememberWarning();
+                const warningType = objectIssue ? (type === 'phone_detected' ? 'warning_phone' : 'warning_book') : 'warning_' + type;
+                log(warningType, (Date.now() - faceSince) / 1000);
+                showDialog(objectIssue ? 'Remove the item from camera view' : type === 'no_face' ? 'Return to the camera view' : 'Only one person may be visible',
+                    (objectIssue ? 'A possible phone or book is visible. Put it away now.' : type === 'no_face' ? 'Your face is not visible. Check your position and lighting.' : 'More than one face is visible. Ask the other person to leave the camera view.') +
+                    ' This is your only warning for this attempt.' + (autoStop ? ' If this continues, or another sustained incident occurs, the test will stop and your instructor will be notified.' : ' Your instructor may review this incident.'));
+            }
+            if (type && Date.now() >= warningGraceUntil && Date.now() - faceSince >= stopDelay && Date.now() - lastFaceEvent >= 30000) {
+                status.textContent = objectIssue ? 'A possible prohibited item remained visible.' : type === 'no_face' ? 'No face detected. Check your position and lighting.' : 'Multiple faces detected.';
                 if (autoStop && !preflight) stopAttempt(false);
                 log(type, (Date.now() - faceSince) / 1000);
                 lastFaceEvent = Date.now();

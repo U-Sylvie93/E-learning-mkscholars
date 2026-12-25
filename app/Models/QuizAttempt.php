@@ -17,6 +17,7 @@ class QuizAttempt extends Model
     public const STATUS_FAILED = 'failed';
 
     protected $fillable = [
+        'supervision_object_checks',
         'integrity_auto_stop',
         'integrity_policy_accepted',
         'camera_monitoring',
@@ -35,6 +36,8 @@ class QuizAttempt extends Model
     protected function casts(): array
     {
         return [
+            'supervision_object_checks' => 'boolean',
+            'supervision_warned_at' => 'datetime',
             'integrity_auto_stop' => 'boolean',
             'integrity_stopped_at' => 'datetime',
             'integrity_policy_accepted' => 'boolean',

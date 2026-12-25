@@ -160,6 +160,27 @@ class FinalCourseTestTest extends TestCase
         $this->assertSame(1, \App\Models\AppNotification::where('user_id', $instructor->id)->where('category', 'quiz')->count());
     }
 
+    public function test_one_persistent_warning_then_phone_stop_notifies_instructor(): void
+    {
+        [$instructor, $course] = $this->courseScenario();
+        $student = $this->enrolledStudent($course);
+        $quiz = $this->finalTest($course);
+        $attempt = QuizAttempt::create(['quiz_id' => $quiz->id, 'user_id' => $student->id, 'camera_monitoring' => true, 'integrity_auto_stop' => true, 'supervision_object_checks' => true, 'started_at' => now(), 'status' => QuizAttempt::STATUS_IN_PROGRESS]);
+        $url = route('student.monitoring.store', $attempt);
+        $warning = ['event_key' => (string) \Illuminate\Support\Str::uuid(), 'type' => 'warning_phone', 'duration_seconds' => 3];
+        $this->actingAs($student)->postJson($url, $warning)->assertOk()->assertJson(['warning_used' => true]);
+        $warned = $attempt->fresh()->supervision_warned_at;
+        $warning['event_key'] = (string) \Illuminate\Support\Str::uuid();
+        $warning['type'] = 'warning_book';
+        $this->postJson($url, $warning)->assertOk()->assertJson(['warning_used' => true]);
+        $this->assertSame(1, $attempt->monitoringEvents()->where('type', 'like', 'warning_%')->count());
+        $this->assertEquals($warned, $attempt->fresh()->supervision_warned_at);
+        $this->assertNull($attempt->fresh()->integrity_stopped_at);
+        $this->postJson($url, ['event_key' => (string) \Illuminate\Support\Str::uuid(), 'type' => 'phone_detected', 'duration_seconds' => 8])->assertOk()->assertJson(['stopped' => true]);
+        $this->assertSame('phone_detected', $attempt->fresh()->integrity_stop_reason);
+        $this->assertSame(1, \App\Models\AppNotification::where('user_id', $instructor->id)->where('category', 'quiz')->count());
+    }
+
     public function test_integrity_deduction_is_reviewed_reversible_and_not_cumulative(): void
     {
         [$instructor, $course] = $this->courseScenario();

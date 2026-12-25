@@ -10,15 +10,25 @@ class ExamSupervisionService {
    $attempt = QuizAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
    abort_unless($attempt->status === QuizAttempt::STATUS_IN_PROGRESS && !$attempt->submitted_at, 409);
    if ($attempt->integrity_stopped_at) return true;
+   if (str_starts_with($data['type'], 'warning_')) {
+    $minimum = ['warning_no_face' => 2, 'warning_multiple_faces' => 1, 'warning_phone' => 3, 'warning_book' => 3][$data['type']] ?? null;
+    abort_unless($minimum !== null && $data['duration_seconds'] >= $minimum, 422);
+    if (in_array($data['type'], ['warning_phone', 'warning_book'], true)) abort_unless($attempt->supervision_object_checks, 422);
+    if (!$attempt->supervision_warned_at) {
+     $attempt->forceFill(['supervision_warned_at' => now()])->save();
+     $attempt->monitoringEvents()->firstOrCreate(['event_key' => $data['event_key']], $data);
+    }
+    return false;
+   }
    $event = $attempt->monitoringEvents()->firstOrCreate(['event_key' => $data['event_key']], $data);
-   $sustained = ($data['type'] === 'no_face' && $data['duration_seconds'] >= 10) || ($data['type'] === 'multiple_faces' && $data['duration_seconds'] >= 3);
+   $sustained = ($data['type'] === 'no_face' && $data['duration_seconds'] >= 10) || ($data['type'] === 'multiple_faces' && $data['duration_seconds'] >= 3) || ($attempt->supervision_object_checks && in_array($data['type'], ['phone_detected', 'book_detected'], true) && $data['duration_seconds'] >= 8);
    if ($event->wasRecentlyCreated && $sustained && $attempt->integrity_auto_stop && (!$attempt->expires_at || $attempt->expires_at->isFuture())) {
     $attempt->forceFill(['integrity_stopped_at' => now(), 'integrity_stop_reason' => $data['type'], 'monitoring_review' => 'follow_up_needed'])->save();
     $course = $attempt->quiz->courseContext();
     if ($course?->instructor_id) {
      app(AppNotificationService::class)->createForUser($course->instructor_id, [
       'title' => 'Final test stopped · attempt '.$attempt->id.' · event '.$event->id,
-      'message' => ($attempt->user?->name ?? 'A student').' had a final-test attempt stopped after '.($data['type'] === 'no_face' ? 'sustained face absence' : 'multiple faces were detected').'. Suspected integrity issue; review required. No misconduct finding or automatic grade penalty has been made.',
+      'message' => ($attempt->user?->name ?? 'A student').' had a final-test attempt stopped after '.(match ($data['type']) { 'no_face' => 'sustained face absence', 'phone_detected' => 'a possible phone remained visible', 'book_detected' => 'a possible book remained visible', default => 'multiple faces were detected' }).'. Suspected integrity issue; review required. No misconduct finding or automatic grade penalty has been made.',
       'type' => 'warning', 'category' => 'quiz', 'action_url' => route('instructor.courses.quiz-attempts', $course),
      ]);
     }

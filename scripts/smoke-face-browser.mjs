@@ -52,6 +52,8 @@ try {
         const canvas = document.createElement('canvas'); canvas.width=320; canvas.height=240; canvas.currentTime=1;
         const ctx = canvas.getContext('2d'); ctx.fillStyle='white'; ctx.fillRect(0,0,320,240);
         const counts = {blank: detector.detect(canvas).length};
+        await detector.enableObjects();
+        counts.blankObjects = detector.detectObjects(canvas).length;
         if (${Boolean(fixture)}) {
             const img = new Image(); img.src='/fixture.png'; await img.decode();
             ctx.drawImage(img,40,210,144,81,0,0,320,240); canvas.currentTime=2;
@@ -64,6 +66,7 @@ try {
     if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails));
     console.log('Model face counts:', JSON.stringify(result.result.value));
     assert.equal(result.result.value.blank, 0);
+    assert.equal(result.result.value.blankObjects, 0);
     if (fixture) { assert.equal(result.result.value.single, 1); assert.ok(result.result.value.multiple >= 2); }
     console.log('Real browser model inference passed:', JSON.stringify(result.result.value));
 } finally { clearTimeout(timeout); socket?.close(); chrome.kill(); server.closeAllConnections(); server.close();

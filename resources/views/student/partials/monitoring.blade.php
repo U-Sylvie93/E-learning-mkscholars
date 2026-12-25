@@ -1,4 +1,4 @@
-<section class="mx-5 my-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" data-monitoring data-auto-stop="{{ $preflight ? (($activeAttempt?->integrity_auto_stop ?? true) ? '1' : '0') : ($attempt->integrity_auto_stop ? '1' : '0') }}" data-face-module="{{ asset('js/exam-face-detector.mjs') }}?v=1" data-preflight="{{ $preflight ? '1' : '0' }}" data-warning-count="{{ $preflight ? 0 : $attempt->monitoringEvents()->where(function ($q) { $q->whereIn('type', ['no_face', 'multiple_faces'])->orWhere(function ($q) { $q->where('type', 'tab_hidden')->where('duration_seconds', '>', 0); }); })->count() }}" data-endpoint="{{ $preflight ? '' : route('student.monitoring.store', $attempt) }}">
+<section class="mx-5 my-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" data-monitoring data-attempt-id="{{ $preflight ? ($activeAttempt?->id ?? '') : $attempt->id }}" data-warning-used="{{ !$preflight && $attempt->supervision_warned_at ? '1' : '0' }}" data-object-checks="{{ ($preflight ? ($activeAttempt?->supervision_object_checks ?? true) : $attempt->supervision_object_checks) ? '1' : '0' }}" data-auto-stop="{{ $preflight ? (($activeAttempt?->integrity_auto_stop ?? true) ? '1' : '0') : ($attempt->integrity_auto_stop ? '1' : '0') }}" data-face-module="{{ asset('js/exam-face-detector.mjs') }}?v=2" data-preflight="{{ $preflight ? '1' : '0' }}" data-endpoint="{{ $preflight ? '' : route('student.monitoring.store', $attempt) }}">
     <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3">
         <h2 class="text-sm font-bold text-mk-navy">{{ $preflight ? 'Exam readiness' : 'Exam supervision' }}</h2>
         <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">Private preview</span>
@@ -11,6 +11,10 @@
         <div class="min-w-0">
             <p role="status" aria-live="polite" data-monitoring-status class="text-sm font-semibold text-mk-navy">Ready to check your camera</p>
             <p class="mt-1 text-xs leading-5 text-slate-500" data-face-status></p>
+            <p class="mt-1 text-xs leading-5 text-slate-500" data-object-status></p>
+            @if (!$preflight && !$attempt->supervision_object_checks)
+                <p class="mt-1 text-xs text-slate-500">Phone and book checks apply to newly started monitored attempts.</p>
+            @endif
             <div class="mt-3 flex flex-wrap items-center gap-3">
                 <button type="button" class="rounded-lg bg-mk-navy px-4 py-2 text-xs font-bold text-white hover:bg-slate-700 focus:ring-2 focus:ring-mk-gold" data-camera-start>{{ $preflight ? 'Check camera' : 'Reconnect camera' }}</button>
                 <span data-integrity-warning role="status" aria-live="polite" class="text-xs font-semibold text-amber-800">Keep the exam tab open</span>
@@ -28,11 +32,11 @@
             <h2 id="supervision-dialog-title" data-dialog-title class="mt-2 text-xl font-black text-mk-navy">Camera warning</h2>
             <p id="supervision-dialog-message" data-dialog-message class="mt-3 text-sm leading-6 text-slate-700"></p>
             <button type="button" data-dialog-dismiss class="mt-5 rounded-lg bg-mk-navy px-4 py-2 text-sm font-bold text-white">I understand</button>
-            <a data-dialog-return hidden href="{{ route('student.courses.learn', $course) }}" class="mt-5 inline-block rounded-lg bg-mk-navy px-4 py-2 text-sm font-bold text-white">Return to course</a>
+            <a data-dialog-return hidden href="{{ route('student.courses.learn', $course) }}" class="mt-5 rounded-lg bg-mk-navy px-4 py-2 text-sm font-bold text-white">Return to course</a>
         </div>
     </dialog>
     @if ($preflight && ($activeAttempt?->integrity_auto_stop ?? true))
-        <p class="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs font-semibold leading-5 text-amber-900">A sustained face absence (10 seconds) or multiple faces (3 seconds) stops this attempt and notifies your instructor. Only your instructor can resume it. No automatic failure or misconduct finding is made.</p>
+        <p class="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs font-semibold leading-5 text-amber-900">You receive one warning across the entire attempt. Continued face absence (10 seconds), multiple faces (3 seconds), or a visible phone/book (8 seconds) stops the attempt and notifies your instructor. Keep phones and books out of view unless your instructor has arranged an alternative assessment. Only your instructor can resume it. No automatic failure or misconduct finding is made.</p>
     @endif
-    <script src="{{ asset('js/final-test-monitoring.js') }}?v=4" defer></script>
+    <script src="{{ asset('js/final-test-monitoring.js') }}?v=5" defer></script>
 </section>

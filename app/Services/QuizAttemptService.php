@@ -85,6 +85,7 @@ class QuizAttemptService
         }
 
         return QuizAttempt::create([
+            'supervision_object_checks' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'integrity_auto_stop' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'integrity_policy_accepted' => $quiz->isFinalTest() && $quiz->camera_monitoring,
             'camera_monitoring' => $quiz->isFinalTest() && $quiz->camera_monitoring,
