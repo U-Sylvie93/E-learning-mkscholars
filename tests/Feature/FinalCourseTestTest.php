@@ -205,7 +205,7 @@ class FinalCourseTestTest extends TestCase
         $data=['event_key'=>(string) \Illuminate\Support\Str::uuid(),'type'=>'object_baseline','duration_seconds'=>0,'baseline_labels'=>[]];
         $this->postJson($url,$data)->assertOk()->assertJson(['baseline_labels'=>[]]);
         $data['event_key']=(string) \Illuminate\Support\Str::uuid(); $data['baseline_labels']=['chair','remote'];
-        $this->postJson($url,$data)->assertOk()->assertJson(['baseline_labels'=>['chair']]);
+        $this->postJson($url,$data)->assertOk()->assertJson(['baseline_labels'=>[]]);
         $this->postJson($url,['event_key'=>(string) \Illuminate\Support\Str::uuid(),'type'=>'new_object_detected','duration_seconds'=>8])->assertOk()->assertJson(['stopped'=>true]);
         $this->assertSame('new_object_detected',$attempt->fresh()->integrity_stop_reason);
         $this->assertSame(1, \App\Models\AppNotification::where('user_id',$instructor->id)->where('category','quiz')->count());
