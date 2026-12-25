@@ -102,41 +102,106 @@ class QuizAttemptService
 
     public function saveAnswer(QuizAttempt $attempt, Quiz $quiz, int $questionIndex, int|array|null $optionIds = null, ?string $answerText = null): QuizAnswer
     {
-
-        return DB::transaction(function () use ($attempt, $quiz, $questionIndex, $optionIds, $answerText): QuizAnswer {
-        $attempt = QuizAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
-        abort_if($attempt->integrity_stopped_at, 423, 'This test is stopped pending instructor review.');
-        if ($attempt->status !== QuizAttempt::STATUS_IN_PROGRESS || $attempt->submitted_at) {
-            throw ValidationException::withMessages([
-                'quiz' => 'This quiz attempt has already been submitted.',
-            ]);
-        }
-
-        if ($this->isExpired($attempt)) {
-            $this->submit($attempt, $quiz);
-
-            throw ValidationException::withMessages([
-                'quiz' => 'Time has expired for this attempt. Your saved answers were submitted.',
-            ]);
-        }
-
-        $questions = $this->publishedQuestions($quiz)->values();
-        $question = $questions->get($questionIndex);
-
-        if (! $question) {
-            throw ValidationException::withMessages([
-                'quiz' => 'The requested quiz question is not available.',
-            ]);
-        }
-
-        if ($question->acceptsTextAnswer()) {
-            $answerText = trim((string) $answerText);
-
-            if ($answerText === '') {
+        $result = DB::transaction(function () use ($attempt, $quiz, $questionIndex, $optionIds, $answerText): ?QuizAnswer {
+            $attempt = QuizAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
+            abort_if($attempt->integrity_stopped_at, 423, 'This test is stopped pending instructor review.');
+            if ($attempt->status !== QuizAttempt::STATUS_IN_PROGRESS || $attempt->submitted_at) {
                 throw ValidationException::withMessages([
-                    'answer_text' => 'Please enter an answer.',
+                    'quiz' => 'This quiz attempt has already been submitted.',
                 ]);
             }
+
+            if ($this->isExpired($attempt)) {
+                $this->submit($attempt, $quiz);
+
+                return null;
+            }
+
+            $questions = $this->publishedQuestions($quiz)->values();
+            $question = $questions->get($questionIndex);
+
+            if (! $question) {
+                throw ValidationException::withMessages([
+                    'quiz' => 'The requested quiz question is not available.',
+                ]);
+            }
+
+            if ($question->acceptsTextAnswer()) {
+                $answerText = trim((string) $answerText);
+
+                if ($answerText === '') {
+                    throw ValidationException::withMessages([
+                        'answer_text' => 'Please enter an answer.',
+                    ]);
+                }
+
+                $answer = QuizAnswer::updateOrCreate(
+                    [
+                        'quiz_attempt_id' => $attempt->id,
+                        'quiz_question_id' => $question->id,
+                    ],
+                    [
+                        'quiz_option_id' => null,
+                        'selected_option_ids' => null,
+                        'answer_text' => $answerText,
+                        'is_correct' => false,
+                        'points_awarded' => 0,
+                    ],
+                );
+
+                $attempt->forceFill([
+                    'current_question_index' => min($questionIndex + 1, max($questions->count() - 1, 0)),
+                ])->save();
+
+                return $answer;
+            }
+
+            $selectedOptionIds = collect(is_array($optionIds) ? $optionIds : [$optionIds])
+                ->map(fn ($optionId): int => (int) $optionId)
+                ->filter(fn (int $optionId): bool => $optionId > 0)
+                ->unique()
+                ->values();
+
+            if ($selectedOptionIds->isEmpty()) {
+                $key = $question->acceptsMultipleOptions() ? 'option_ids' : 'option_id';
+                $messages = [$key => 'Please select an answer.'];
+
+                if ($key === 'option_ids') {
+                    $messages['option_id'] = 'Please select an answer.';
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            if (! $question->acceptsMultipleOptions() && $selectedOptionIds->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'option_id' => 'Please select one answer.',
+                ]);
+            }
+
+            $availableOptionIds = $question->options->pluck('id')->map(fn ($id): int => (int) $id);
+
+            if ($selectedOptionIds->diff($availableOptionIds)->isNotEmpty()) {
+                $key = $question->acceptsMultipleOptions() ? 'option_ids' : 'option_id';
+                $messages = [$key => 'The selected answer does not belong to this question.'];
+
+                if ($key === 'option_ids') {
+                    $messages['option_id'] = 'The selected answer does not belong to this question.';
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            $correctOptionIds = $question->options
+                ->where('is_correct', true)
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->sort()
+                ->values();
+            $sortedSelectedOptionIds = $selectedOptionIds->sort()->values();
+            $isCorrect = $question->acceptsMultipleOptions()
+                ? $sortedSelectedOptionIds->all() === $correctOptionIds->all()
+                : (bool) $question->options->firstWhere('id', $selectedOptionIds->first())?->is_correct;
 
             $answer = QuizAnswer::updateOrCreate(
                 [
@@ -144,11 +209,11 @@ class QuizAttemptService
                     'quiz_question_id' => $question->id,
                 ],
                 [
-                    'quiz_option_id' => null,
-                    'selected_option_ids' => null,
-                    'answer_text' => $answerText,
-                    'is_correct' => false,
-                    'points_awarded' => 0,
+                    'quiz_option_id' => $selectedOptionIds->first(),
+                    'selected_option_ids' => $sortedSelectedOptionIds->all(),
+                    'answer_text' => null,
+                    'is_correct' => $isCorrect,
+                    'points_awarded' => $isCorrect ? (int) $question->points : 0,
                 ],
             );
 
@@ -157,75 +222,11 @@ class QuizAttemptService
             ])->save();
 
             return $answer;
-        }
-
-        $selectedOptionIds = collect(is_array($optionIds) ? $optionIds : [$optionIds])
-            ->map(fn ($optionId): int => (int) $optionId)
-            ->filter(fn (int $optionId): bool => $optionId > 0)
-            ->unique()
-            ->values();
-
-        if ($selectedOptionIds->isEmpty()) {
-            $key = $question->acceptsMultipleOptions() ? 'option_ids' : 'option_id';
-            $messages = [$key => 'Please select an answer.'];
-
-            if ($key === 'option_ids') {
-                $messages['option_id'] = 'Please select an answer.';
-            }
-
-            throw ValidationException::withMessages($messages);
-        }
-
-        if (! $question->acceptsMultipleOptions() && $selectedOptionIds->count() !== 1) {
-            throw ValidationException::withMessages([
-                'option_id' => 'Please select one answer.',
-            ]);
-        }
-
-        $availableOptionIds = $question->options->pluck('id')->map(fn ($id): int => (int) $id);
-
-        if ($selectedOptionIds->diff($availableOptionIds)->isNotEmpty()) {
-            $key = $question->acceptsMultipleOptions() ? 'option_ids' : 'option_id';
-            $messages = [$key => 'The selected answer does not belong to this question.'];
-
-            if ($key === 'option_ids') {
-                $messages['option_id'] = 'The selected answer does not belong to this question.';
-            }
-
-            throw ValidationException::withMessages($messages);
-        }
-
-        $correctOptionIds = $question->options
-            ->where('is_correct', true)
-            ->pluck('id')
-            ->map(fn ($id): int => (int) $id)
-            ->sort()
-            ->values();
-        $sortedSelectedOptionIds = $selectedOptionIds->sort()->values();
-        $isCorrect = $question->acceptsMultipleOptions()
-            ? $sortedSelectedOptionIds->all() === $correctOptionIds->all()
-            : (bool) $question->options->firstWhere('id', $selectedOptionIds->first())?->is_correct;
-
-        $answer = QuizAnswer::updateOrCreate(
-            [
-                'quiz_attempt_id' => $attempt->id,
-                'quiz_question_id' => $question->id,
-            ],
-            [
-                'quiz_option_id' => $selectedOptionIds->first(),
-                'selected_option_ids' => $sortedSelectedOptionIds->all(),
-                'answer_text' => null,
-                'is_correct' => $isCorrect,
-                'points_awarded' => $isCorrect ? (int) $question->points : 0,
-            ],
-        );
-
-        $attempt->forceFill([
-            'current_question_index' => min($questionIndex + 1, max($questions->count() - 1, 0)),
-        ])->save();
-
-        return $answer;
         });
+        if ($result === null) {
+            throw ValidationException::withMessages(['quiz' => 'Time has expired for this attempt. Your saved answers were submitted.']);
+        }
+        return $result;
     }
 
     public function submit(QuizAttempt $attempt, Quiz $quiz): QuizAttempt
