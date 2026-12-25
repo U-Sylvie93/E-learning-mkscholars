@@ -21,14 +21,14 @@ class ExamSupervisionService {
     return false;
    }
    $event = $attempt->monitoringEvents()->firstOrCreate(['event_key' => $data['event_key']], $data);
-   $sustained = ($data['type'] === 'no_face' && $data['duration_seconds'] >= 10) || ($data['type'] === 'multiple_faces' && $data['duration_seconds'] >= 3) || ($attempt->supervision_object_checks && in_array($data['type'], ['phone_detected', 'book_detected'], true) && $data['duration_seconds'] >= 8);
+   $sustained = ($attempt->supervision_strict_visibility && $data['type'] === 'tab_hidden') || ($data['type'] === 'no_face' && $data['duration_seconds'] >= 10) || ($data['type'] === 'multiple_faces' && $data['duration_seconds'] >= 3) || ($attempt->supervision_object_checks && in_array($data['type'], ['phone_detected', 'book_detected'], true) && $data['duration_seconds'] >= 8);
    if ($event->wasRecentlyCreated && $sustained && $attempt->integrity_auto_stop && (!$attempt->expires_at || $attempt->expires_at->isFuture())) {
     $attempt->forceFill(['integrity_stopped_at' => now(), 'integrity_stop_reason' => $data['type'], 'monitoring_review' => 'follow_up_needed'])->save();
     $course = $attempt->quiz->courseContext();
     if ($course?->instructor_id) {
      app(AppNotificationService::class)->createForUser($course->instructor_id, [
       'title' => 'Final test stopped · attempt '.$attempt->id.' · event '.$event->id,
-      'message' => ($attempt->user?->name ?? 'A student').' had a final-test attempt stopped after '.(match ($data['type']) { 'no_face' => 'sustained face absence', 'phone_detected' => 'a possible phone remained visible', 'book_detected' => 'a possible book remained visible', default => 'multiple faces were detected' }).'. Suspected integrity issue; review required. No misconduct finding or automatic grade penalty has been made.',
+      'message' => ($attempt->user?->name ?? 'A student').' had a final-test attempt stopped after '.(match ($data['type']) { 'tab_hidden' => 'the exam tab became hidden', 'no_face' => 'sustained face absence', 'phone_detected' => 'a possible phone remained visible', 'book_detected' => 'a possible book remained visible', default => 'multiple faces were detected' }).'. Suspected integrity issue; review required. No misconduct finding or automatic grade penalty has been made.',
       'type' => 'warning', 'category' => 'quiz', 'action_url' => route('instructor.courses.quiz-attempts', $course),
      ]);
     }

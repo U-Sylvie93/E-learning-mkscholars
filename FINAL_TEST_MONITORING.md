@@ -53,3 +53,13 @@ No camera image, audio or video is uploaded or recorded. Object detection cannot
 Model source: https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite . SDK guide: https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector/web_js .
 
 Verification adds phone-warning/stop lifecycle tests, persistence across question reloads, warning deduplication and owner notification, object-engine failure recovery, and real Chrome loading/inference of both models on a blank frame. Real-world phone accuracy is model- and framing-dependent; the synthetic lifecycle tests are not an accuracy benchmark.
+
+## Strict tab visibility and observed validation limits
+
+New monitored attempts snapshot supervision_strict_visibility=true. A Page Visibility hidden event (for example changing tabs or minimizing) locally blocks the form and sends tab_hidden. The server locks and stops eligible attempts, preserving answers and notifying the instructor. Normal answer-form submissions and ordinary Previous-question navigation are exempt, including protection against treating Ctrl-click as allowed navigation. Existing attempts retain their visibility policy. A page that remains visible on another monitor may not emit this event. An abrupt browser/process exit or tampered client is not reliably observable; this is not a lockdown browser.
+
+No automatic suspension based on eye motion or a fabricated screenshot event has been added. Web pages have no reliable universal OS screenshot notification; focus/visibility changes do not establish that a screenshot was taken. Eye movement does not establish misconduct.
+
+A local inference check of the supplied low-resolution phone screenshot returned no phone/book detections with the deployed Lite0 model. An experimental Lite2 model also did not recognize that screenshot; it was not substituted into production or included in the deployment. Phone detection for that image is a known miss, not a passed accuracy test. The live model check timed out, and the observed live browser was at Login. End-to-end verification against a signed-in disposable test attempt and notification review remains pending user access.
+
+The smoke script now supports LIVE_EXAM_ORIGIN for read-only deployed-code testing and SMOKE_OBJECT_FIXTURE=1 for local photo diagnostics. Image data remains in browser memory. SMOKE_EXPECT_PHONE=1 makes a missed phone fail the fixture test; ordinary CI continues to verify model loading and blank-frame inference, not real-world object accuracy. No user screenshot is in the repository.

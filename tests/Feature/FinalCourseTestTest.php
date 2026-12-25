@@ -181,6 +181,22 @@ class FinalCourseTestTest extends TestCase
         $this->assertSame(1, \App\Models\AppNotification::where('user_id', $instructor->id)->where('category', 'quiz')->count());
     }
 
+    public function test_hidden_tab_stops_only_attempts_with_strict_visibility_policy(): void
+    {
+        [$instructor, $course] = $this->courseScenario();
+        $student = $this->enrolledStudent($course); $quiz = $this->finalTest($course);
+        $attempt = QuizAttempt::create(['quiz_id'=>$quiz->id,'user_id'=>$student->id,'camera_monitoring'=>true,'integrity_auto_stop'=>true,'supervision_strict_visibility'=>false,'started_at'=>now(),'status'=>QuizAttempt::STATUS_IN_PROGRESS]);
+        $url = route('student.monitoring.store', $attempt);
+        $data = ['event_key'=>(string) \Illuminate\Support\Str::uuid(),'type'=>'tab_hidden','duration_seconds'=>0];
+        $this->actingAs($student)->postJson($url,$data)->assertNoContent();
+        $this->assertNull($attempt->fresh()->integrity_stopped_at);
+        $attempt->update(['supervision_strict_visibility'=>true]);
+        $data['event_key'] = (string) \Illuminate\Support\Str::uuid();
+        $this->postJson($url,$data)->assertOk()->assertJson(['stopped'=>true]);
+        $this->assertSame('tab_hidden',$attempt->fresh()->integrity_stop_reason);
+        $this->assertSame(1, \App\Models\AppNotification::where('user_id',$instructor->id)->where('category','quiz')->count());
+    }
+
     public function test_integrity_deduction_is_reviewed_reversible_and_not_cumulative(): void
     {
         [$instructor, $course] = $this->courseScenario();

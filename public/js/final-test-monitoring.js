@@ -22,6 +22,8 @@
     const objectChecks = panel.dataset.objectChecks === '1';
     const objectStatus = panel.querySelector('[data-object-status]');
     let objectReady = false, objectLabels = [], lastObjectCheck = 0;
+    let intentionalNavigation = false;
+    const visibilityStop = panel.dataset.visibilityStop === '1';
     let stopped = false, earlyWarning = false, warningGraceUntil = 0;
     const autoStop = panel.dataset.autoStop === '1';
     const dialog = panel.querySelector('[data-supervision-dialog]');
@@ -46,7 +48,7 @@
         button.disabled = true;
         status.textContent = 'Test stopped — instructor review required.';
         showDialog('Your final test has been stopped', confirmed
-            ? 'A sustained supervision incident raised a suspected exam integrity issue. Your instructor has been notified. Previously saved answers are preserved. Only your instructor can resume the attempt. This is not a finding that you cheated.'
+            ? 'An exam supervision event raised a suspected exam integrity issue. Your instructor has been notified. Previously saved answers are preserved. Only your instructor can resume the attempt. This is not a finding that you cheated.'
             : 'A sustained camera incident raised a suspected exam integrity issue. Answering is stopped. We are saving the stop and notifying your instructor; if offline, keep this page open and reconnect. This is not a finding that you cheated.');
         stream?.getTracks().forEach(track => track.stop());
     };
@@ -147,14 +149,20 @@
     button.addEventListener('click', start);
     document.addEventListener('submit', event => {
         if (stopped) { event.preventDefault(); return; }
+        if (!event.defaultPrevented && event.target?.matches('[data-quiz-guard]')) intentionalNavigation = true;
         if (preflight && document.querySelector('[data-camera-checked]')?.value !== '1') {
             event.preventDefault();
             status.textContent = 'Complete the camera check before starting or resuming.';
         }
     });
+    document.addEventListener('click', event => {
+        if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.target?.closest('[data-exam-navigation]')) intentionalNavigation = true;
+    });
     let hiddenAt = null;
     document.addEventListener('visibilitychange', () => {
         faceSince = 0; faceType = '';
+        if (leaving || intentionalNavigation) return;
+        if (!preflight && visibilityStop && document.hidden && !stopped) { stopAttempt(false); log('tab_hidden'); return; }
         if (document.hidden) { hiddenAt = Date.now(); log('tab_hidden'); }
         else if (hiddenAt) { log('tab_hidden', (Date.now() - hiddenAt) / 1000); hiddenAt = null; }
     });

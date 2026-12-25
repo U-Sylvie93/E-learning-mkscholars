@@ -15,7 +15,7 @@ function setup(preflight, mediaWorks = true, createDetector = async () => ({dete
     const track = {readyState: 'live', muted: false, stop() {}, addEventListener() {}};
     let tick, now = 100000;
     class FakeDate extends Date { static now() { return now; } }
-    const panel = {dataset: {attemptId: '123', warningUsed: extra.warningUsed ? '1' : '0', objectChecks: extra.objectChecks ? '1' : '0', autoStop: autoStop ? '1' : '0', preflight: preflight ? '1' : '0', endpoint: '/monitoring'}, querySelector: s => ({video, button, '[data-monitoring-status]': status, '[data-face-status]': face, '[data-integrity-warning]': warning, '[data-supervision-dialog]': dialog, '[data-dialog-title]': heading, '[data-dialog-message]': message, '[data-dialog-dismiss]': dismiss}[s])};
+    const panel = {dataset: {visibilityStop: extra.visibilityStop ? '1' : '0', attemptId: '123', warningUsed: extra.warningUsed ? '1' : '0', objectChecks: extra.objectChecks ? '1' : '0', autoStop: autoStop ? '1' : '0', preflight: preflight ? '1' : '0', endpoint: '/monitoring'}, querySelector: s => ({video, button, '[data-monitoring-status]': status, '[data-face-status]': face, '[data-integrity-warning]': warning, '[data-supervision-dialog]': dialog, '[data-dialog-title]': heading, '[data-dialog-message]': message, '[data-dialog-dismiss]': dismiss}[s])};
     button.addEventListener = (_, fn) => { button.click = fn; };
     const document = {hidden: false, querySelector: s => s === '[data-monitoring]' ? panel : s === '[data-camera-checked]' ? input : s === '[data-quiz-guard]' ? form : {content: 'csrf'}, querySelectorAll: () => [input], addEventListener: (key, fn) => { listeners[key] = fn; }};
     const context = {document, window: {sessionStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}, addEventListener() {}, mkCreateFaceDetector: createDetector}, navigator: {onLine: true, mediaDevices: {getUserMedia: async options => { constraints.push(options); if (!mediaWorks) throw Error(); return {getTracks: () => [track], getVideoTracks: () => [track]}; }}}, crypto: {randomUUID: () => 'uuid'}, fetch: async (_, options) => { requests.push(JSON.parse(options.body)); return {ok: true}; }, setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, Date: FakeDate, location: {reload() {}}};
@@ -137,4 +137,24 @@ test('object-engine failure does not become an item incident or stop faces', asy
     assert.equal(app.form.hidden, false);
     assert.ok(app.requests.some(e => e.type === 'object_detection_unavailable'));
     assert.equal(app.requests.some(e => e.type === 'phone_detected'), false);
+});
+
+test('strict hidden-tab policy blocks the exam immediately and sends the event', async () => {
+    const app = setup(false, true, undefined, true, {visibilityStop:true});
+    await settle(); app.document.hidden=true; app.listeners.visibilitychange(); await settle();
+    assert.equal(app.form.hidden, true);
+    assert.ok(app.requests.some(e=>e.type==='tab_hidden'));
+});
+test('normal exam form navigation does not trigger hidden-tab stop', async () => {
+    const app = setup(false, true, undefined, true, {visibilityStop:true});
+    await settle(); app.listeners.submit({defaultPrevented:false, target:{matches:()=>true}});
+    app.document.hidden=true; app.listeners.visibilitychange(); await settle();
+    assert.equal(app.form.hidden, false);
+    assert.equal(app.requests.some(e=>e.type==='tab_hidden'), false);
+});
+test('opening a previous-question link in another tab does not disable supervision', async () => {
+    const app = setup(false, true, undefined, true, {visibilityStop:true});
+    await settle(); app.listeners.click({defaultPrevented:false,button:0,ctrlKey:true,target:{closest:()=>true}});
+    app.document.hidden=true; app.listeners.visibilitychange(); await settle();
+    assert.equal(app.form.hidden, true);
 });

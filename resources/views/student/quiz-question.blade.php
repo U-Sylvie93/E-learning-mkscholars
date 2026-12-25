@@ -97,7 +97,7 @@
                 <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         @if ($questionIndex > 0)
-                            <x-button :href="route('student.quizzes.question', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => $previousIndex])" variant="secondary">Previous</x-button>
+                            <x-button :href="route('student.quizzes.question', ['quiz' => $quiz, 'attempt' => $attempt, 'questionIndex' => $previousIndex])" variant="secondary" data-exam-navigation>Previous</x-button>
                         @endif
                     </div>
                     <x-button type="submit" size="lg" name="finish" value="{{ $isFinalQuestion ? '1' : '0' }}">
