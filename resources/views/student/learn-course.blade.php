@@ -77,6 +77,34 @@
             <div class="rounded-mk-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>
         @endif
 
+        @if ($entranceQuiz || $nextLiveClass)
+            <x-card data-testid="active-course-next-steps">
+                <h2 class="text-lg font-extrabold text-mk-navy">Course next steps</h2>
+                <div class="mt-3 grid gap-4 sm:grid-cols-2">
+                    @if ($entranceQuiz)
+                        @php
+                            $entranceAttempt = $entranceQuiz->attempts->first();
+                        @endphp
+                        <div class="rounded-lg border border-slate-200 p-4">
+                            <h3 class="text-sm font-bold text-mk-navy">Entrance test</h3>
+                            <p class="mt-1 text-sm text-slate-600">{{ $entranceQuiz->title }}</p>
+                            <x-button :href="route('student.quizzes.show', ['quiz' => $entranceQuiz, 'attempt' => $entranceAttempt?->id])" class="mt-3" size="sm">{{ $entranceAttempt ? 'View result' : 'Open entrance test' }}</x-button>
+                        </div>
+                    @endif
+                    @if ($nextLiveClass)
+                        <div class="rounded-lg border border-slate-200 p-4">
+                            <h3 class="text-sm font-bold text-mk-navy">{{ $nextLiveClass->title }}</h3>
+                            <p class="mt-1 text-sm text-slate-600">{{ $nextLiveClass->starts_at?->format('M j, Y g:i A') }}</p>
+                            <form method="POST" action="{{ route('student.live-classes.join', $nextLiveClass) }}" class="mt-3">
+                                @csrf
+                                <x-button type="submit" variant="secondary" size="sm">{{ $nextLiveClass->platform === \App\Models\LiveClass::PLATFORM_GOOGLE_MEET ? 'Join Google Meet' : 'Join live class' }}</x-button>
+                            </form>
+                        </div>
+                    @endif
+                </div>
+            </x-card>
+        @endif
+
         @if ($currentLesson)
             {{-- Lesson header --}}
             <section class="rounded-mk-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

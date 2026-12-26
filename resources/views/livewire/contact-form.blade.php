@@ -37,7 +37,7 @@
 
         <x-button type="submit" class="w-full" wire:loading.attr="disabled">
             <span wire:loading.remove>Send message</span>
-            <span wire:loading>Sending...</span>
+            <x-loading-indicator wire:loading.inline-flex>Sending…</x-loading-indicator>
         </x-button>
     </form>
 </x-card>

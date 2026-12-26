@@ -6,6 +6,7 @@ use App\Models\Academy;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Lesson;
+use App\Models\LiveClass;
 use App\Models\Module;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
@@ -18,6 +19,39 @@ use Tests\TestCase;
 class InstructorQuizBuilderTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_instructor_selects_an_entrance_quiz_and_the_enrolled_student_can_open_it_and_join_meet(): void
+    {
+        [$instructor, $course, , $quiz] = $this->ownedCourseScenario(withQuiz: true);
+        $quiz->questions()->create([
+            'question_text' => 'Describe your experience.',
+            'question_type' => QuizQuestion::TYPE_SHORT_ANSWER,
+            'points' => 1,
+            'status' => QuizQuestion::STATUS_PUBLISHED,
+        ]);
+        $class = LiveClass::create([
+            'course_id' => $course->id,
+            'instructor_id' => $instructor->id,
+            'title' => 'Course introduction',
+            'platform' => LiveClass::PLATFORM_GOOGLE_MEET,
+            'meeting_url' => 'https://meet.google.com/abc-defg-hij',
+            'starts_at' => now()->addDay(),
+            'ends_at' => now()->addDay()->addHour(),
+            'status' => LiveClass::STATUS_SCHEDULED,
+        ]);
+
+        $this->actingAs($instructor)->patch(route('instructor.entrance-test.update', $course), ['entrance_quiz_id' => $quiz->id])
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $student = $this->approvedUser(User::ROLE_STUDENT, 'entrance-quiz-student@example.test');
+        $learn = route('student.courses.learn', $course);
+        $this->actingAs($student)->get($learn)->assertForbidden();
+        $this->post(route('courses.enroll', $course))->assertRedirect($learn);
+        $this->get($learn)->assertOk()->assertSee('Open entrance test')->assertSee('Join Google Meet')
+            ->assertSee(route('student.quizzes.show', $quiz))
+            ->assertDontSee($class->meeting_url);
+        $this->post(route('student.live-classes.join', $class))->assertRedirect($class->meeting_url);
+    }
 
     public function test_written_marks_update_totals_and_student_results_without_double_counting(): void
     {

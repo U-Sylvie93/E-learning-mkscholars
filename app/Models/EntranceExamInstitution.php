@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class EntranceExamInstitution extends Model
@@ -49,6 +50,11 @@ class EntranceExamInstitution extends Model
     public function pastPapers(): HasMany
     {
         return $this->hasMany(EntranceExamPastPaper::class);
+    }
+
+    public function logoUrl(): ?string
+    {
+        return filled($this->logo_path) ? Storage::disk('public')->url($this->logo_path) : null;
     }
 
     public static function statusOptions(): array

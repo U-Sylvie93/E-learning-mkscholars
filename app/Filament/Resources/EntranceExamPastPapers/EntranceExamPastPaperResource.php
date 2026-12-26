@@ -2,12 +2,15 @@
 
 namespace App\Filament\Resources\EntranceExamPastPapers;
 
+use App\Filament\Clusters\EntranceExamAcademy;
 use App\Filament\Concerns\ProtectsReadOnlyViewers;
+use App\Filament\Resources\EntranceExamInstitutions\EntranceExamInstitutionResource;
 use App\Filament\Resources\EntranceExamPastPapers\Pages\CreateEntranceExamPastPaper;
 use App\Filament\Resources\EntranceExamPastPapers\Pages\EditEntranceExamPastPaper;
 use App\Filament\Resources\EntranceExamPastPapers\Pages\ListEntranceExamPastPapers;
 use App\Models\EntranceExamPastPaper;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -25,7 +28,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Str;
-use UnitEnum;
 
 class EntranceExamPastPaperResource extends Resource
 {
@@ -39,7 +41,9 @@ class EntranceExamPastPaperResource extends Resource
 
     protected static ?string $navigationLabel = 'Past Papers';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Entrance Exam Academy';
+    protected static ?string $cluster = EntranceExamAcademy::class;
+
+    protected static ?int $navigationSort = 1;
 
     public static function form(Schema $schema): Schema
     {
@@ -57,6 +61,12 @@ class EntranceExamPastPaperResource extends Resource
                 ->relationship('institution', 'name')
                 ->searchable()
                 ->preload()
+                ->createOptionForm(EntranceExamInstitutionResource::form(...))
+                ->createOptionAction(fn (Action $action): Action => $action
+                    ->authorize(fn (): bool => EntranceExamInstitutionResource::canCreate())
+                    ->label('Create new institution')
+                    ->tooltip('Create new institution')
+                    ->modalHeading('Create new institution'))
                 ->nullable(),
             Select::make('entrance_exam_program_id')
                 ->label('Program / Faculty')

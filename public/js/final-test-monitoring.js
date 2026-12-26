@@ -52,7 +52,7 @@
         if (dialog && !dialog.open) dialog.showModal();
     };
     dismiss?.addEventListener('click', () => { if (!stopped) dialog?.close(); });
-    dialog?.addEventListener('cancel', event => { if (stopped) event.preventDefault(); });
+    dialog?.addEventListener('cancel', event => event.preventDefault());
     const stopAttempt = confirmed => {
         stopped = true;
         panel.dataset.stopped = '1';
@@ -122,7 +122,11 @@
         if (queue.length < 100) queue.push({event_key: crypto.randomUUID(), type, duration_seconds: Math.min(86400, Math.max(0, Math.round(seconds))), ...extra});
         flush();
     };
-    const checked = ready => document.querySelectorAll('[data-camera-checked]').forEach(input => input.value = ready ? '1' : '0');
+    const checked = ready => document.querySelectorAll('[data-camera-checked]').forEach(input => {
+        input.value = ready ? '1' : '0';
+        const startButton = input.form?.querySelector('[data-camera-gated-submit]');
+        if (startButton) startButton.disabled = !ready;
+    });
     let detectorLoading = null;
     const loadDetector = async () => {
         if (detector) return;
@@ -151,7 +155,7 @@
         faceSince = 0; faceType = ''; objectLabels = [];
         try {
             stream?.getTracks().forEach(track => track.stop());
-            stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 640}, height: {ideal: 480}}, audio: false});
+            stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'user'}, width: {ideal: 640}, height: {ideal: 480}}, audio: false});
             video.srcObject = stream;
             await video.play();
             checked(true);

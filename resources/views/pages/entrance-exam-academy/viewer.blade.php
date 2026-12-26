@@ -64,9 +64,8 @@
                     @endif
                 >
                     @if ($paper->isPdfPaper())
-                        <div class="mx-auto flex w-full max-w-5xl flex-col gap-4" data-pdf-pages>
-                            <div class="rounded-lg border border-slate-200 bg-white p-5 text-center text-sm font-semibold text-slate-600" data-pdf-loading>Preparing paper...</div>
-                        </div>
+                        <x-loading-skeleton label="Preparing paper" data-pdf-loading />
+                        <div class="mx-auto flex w-full max-w-5xl flex-col gap-4" data-pdf-pages aria-busy="true"></div>
                     @elseif ($paper->isImagePaper())
                         <div class="mx-auto w-full max-w-5xl">
                             <img src="{{ route('entrance-exam-academy.papers.inline', $paper) }}" alt="{{ $paper->title }}" class="h-auto w-full rounded-lg border border-slate-200 bg-white object-contain shadow-sm">

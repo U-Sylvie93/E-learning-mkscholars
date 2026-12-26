@@ -2,6 +2,24 @@ import './bootstrap';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?url';
 
+document.addEventListener('submit', (event) => {
+    const dialog = event.target.querySelector('dialog[data-confirmation-dialog]');
+
+    if (!dialog || event.submitter?.hasAttribute('data-confirm-submit')) {
+        return;
+    }
+
+    event.preventDefault();
+
+    if (!dialog.open) {
+        dialog.showModal();
+    }
+});
+
+document.addEventListener('click', (event) => {
+    event.target.closest('[data-cancel-confirmation]')?.closest('dialog')?.close();
+});
+
 document.addEventListener('click', (event) => {
     const addQuiz = event.target.closest('[data-add-lesson-quiz]');
     const cancelQuiz = event.target.closest('[data-cancel-lesson-quiz]');
@@ -110,6 +128,7 @@ const initEntranceExamViewer = () => {
         return;
     }
 
+    const loading = viewer.querySelector('[data-pdf-loading]');
     let pdfDocument = null;
     let zoom = 1;
     let renderToken = 0;
@@ -131,7 +150,7 @@ const initEntranceExamViewer = () => {
             return;
         }
 
-        const availableWidth = Math.max(280, Math.min(pagesContainer.clientWidth, 1024));
+        const availableWidth = Math.max(1, Math.min(pagesContainer.clientWidth, 1024));
         const initialViewport = page.getViewport({ scale: 1 });
         const fitScale = availableWidth / initialViewport.width;
         const outputScale = Math.min(window.devicePixelRatio || 1, 2);
@@ -151,13 +170,17 @@ const initEntranceExamViewer = () => {
         caption.textContent = `Page ${pageNumber}`;
 
         pageShell.append(canvas, caption);
-        pagesContainer.appendChild(pageShell);
-
         await page.render({
             canvasContext: canvas.getContext('2d'),
             transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
             viewport,
         }).promise;
+
+        if (token === renderToken) {
+            loading?.remove();
+            pagesContainer.setAttribute('aria-busy', 'false');
+            pagesContainer.appendChild(pageShell);
+        }
     };
 
     const renderDocument = async () => {
@@ -169,7 +192,7 @@ const initEntranceExamViewer = () => {
         clearPages();
         setStatus(`${pdfDocument.numPages} page${pdfDocument.numPages === 1 ? '' : 's'}`);
 
-        for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+        for (let pageNumber = 1; pageNumber <= pdfDocument.numPages && token === renderToken; pageNumber += 1) {
             await renderPage(pageNumber, token);
         }
     };
@@ -179,7 +202,9 @@ const initEntranceExamViewer = () => {
             pdfDocument = await pdfjsLib.getDocument({ url: fileUrl }).promise;
             await renderDocument();
         } catch (error) {
+            loading?.remove();
             clearPages();
+            pagesContainer.setAttribute('aria-busy', 'false');
             setStatus('Preview unavailable');
             const message = document.createElement('div');
             message.className = 'rounded-lg border border-amber-200 bg-amber-50 p-5 text-center text-sm font-semibold text-amber-900';

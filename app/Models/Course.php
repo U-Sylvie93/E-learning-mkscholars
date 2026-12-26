@@ -99,6 +99,16 @@ class Course extends Model
         return $this->hasOne(Quiz::class)->where('quiz_type', Quiz::TYPE_FINAL_TEST);
     }
 
+    public function publishedEntranceQuiz(): BelongsTo
+    {
+        return $this->belongsTo(Quiz::class, 'entrance_quiz_id')
+            ->where('quiz_type', Quiz::TYPE_LESSON_QUIZ)
+            ->where('status', Quiz::STATUS_PUBLISHED)
+            ->whereHas('lesson', fn ($query) => $query->where('status', self::STATUS_PUBLISHED)
+                ->whereHas('module', fn ($moduleQuery) => $moduleQuery->where('status', self::STATUS_PUBLISHED)))
+            ->whereHas('questions', fn ($query) => $query->where('status', QuizQuestion::STATUS_PUBLISHED));
+    }
+
     public function enrollments(): HasMany
     {
         return $this->hasMany(Enrollment::class);

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\EntranceExamInstitutions;
 
+use App\Filament\Clusters\EntranceExamAcademy;
 use App\Filament\Concerns\ProtectsReadOnlyViewers;
 use App\Filament\Resources\EntranceExamInstitutions\Pages\CreateEntranceExamInstitution;
 use App\Filament\Resources\EntranceExamInstitutions\Pages\EditEntranceExamInstitution;
@@ -23,7 +24,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Str;
-use UnitEnum;
 
 class EntranceExamInstitutionResource extends Resource
 {
@@ -37,7 +37,9 @@ class EntranceExamInstitutionResource extends Resource
 
     protected static ?string $navigationLabel = 'Exam Institutions';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Entrance Exam Academy';
+    protected static ?string $cluster = EntranceExamAcademy::class;
+
+    protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema
     {

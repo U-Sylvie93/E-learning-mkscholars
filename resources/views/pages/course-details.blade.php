@@ -1,5 +1,7 @@
 @php
     $image = $course['image'] ?? null;
+    $publicCourseUrl = route('courses.show', $course['slug']);
+    $shareImage = route('courses.share-image', ['slug' => $course['slug'], 'v' => substr(sha1($image ?? $course['slug']), 0, 12)]);
     $lessonsCount = $course['lessons_count'] ?? collect($course['modules'] ?? [])->sum(fn ($module) => count($module['lessons'] ?? []));
     $skills = array_slice($course['outcomes'] ?? ['Focused study habits', 'Portfolio-ready practice', 'Confident communication'], 0, 4);
     $ctaState = $course['cta_state'] ?? 'guest';
@@ -11,10 +13,10 @@
     $currency = $course['currency'] ?? 'RWF';
 @endphp
 
-<x-layouts.app :title="$course['title']" :description="$course['short_description'] ?? 'MK Scholars course details.'" :image="$course['image'] ?? null">
-    <section class="bg-white py-16">
+<x-layouts.app :title="$course['title']" :description="$course['short_description'] ?? 'MK Scholars course details.'" :image="$shareImage">
+    <section class="bg-white py-8 sm:py-16">
         <div class="mk-container grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
-            <div class="order-2 lg:order-1">
+            <div class="min-w-0">
                 <div class="flex flex-wrap gap-2">
                     @if (! empty($course['level']))
                         <x-badge tone="blue">{{ $course['level'] }}</x-badge>
@@ -64,16 +66,17 @@
                     @endif
                     <x-button :href="route('courses')" variant="secondary" size="lg">Back to Courses</x-button>
                 </div>
+                <a href="https://wa.me/?text={{ rawurlencode($publicCourseUrl) }}" target="_blank" rel="noopener noreferrer" class="mk-focus mt-4 inline-flex rounded-sm text-sm font-bold text-mk-navy underline decoration-mk-gold underline-offset-4">Share on WhatsApp</a>
             </div>
 
-            <div class="order-1 space-y-6 lg:order-2">
+            <div class="min-w-0 space-y-6">
                 <div class="relative overflow-hidden rounded-[2rem] border border-slate-200 bg-mk-navy shadow-soft">
                     <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(255,196,12,0.30),transparent_34%),linear-gradient(135deg,#073653_0%,#0e4a72_56%,#102a3a_100%)]"></div>
                     @if ($image)
-                        <img class="relative h-80 w-full object-contain sm:h-[440px]" src="{{ $image }}" alt="{{ $course['title'] }}">
+                        <img class="relative h-56 w-full object-contain sm:h-[440px]" src="{{ $image }}" alt="{{ $course['title'] }}">
                         <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-mk-navy/60 via-transparent to-transparent"></div>
                     @else
-                        <div class="relative flex h-80 w-full items-center justify-center sm:h-[440px]">
+                        <div class="relative flex h-56 w-full items-center justify-center sm:h-[440px]">
                             <span class="flex h-24 w-24 items-center justify-center rounded-[1.75rem] border border-mk-gold/40 bg-white/10 text-mk-gold shadow-soft backdrop-blur">
                                 <x-academy-icon :name="$academyIcon" class="h-12 w-12" />
                             </span>

@@ -4,19 +4,48 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\EntranceExamInstitutions\EntranceExamInstitutionResource;
 use App\Filament\Resources\EntranceExamPastPapers\EntranceExamPastPaperResource;
+use App\Filament\Resources\EntranceExamPastPapers\Pages\CreateEntranceExamPastPaper;
 use App\Models\EntranceExamInstitution;
 use App\Models\EntranceExamPastPaper;
 use App\Models\EntranceExamProgram;
 use App\Models\EntranceExamSubject;
 use App\Models\Payment;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class EntranceExamAcademyTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_admin_can_create_and_select_an_institution_without_leaving_the_paper_form(): void
+    {
+        $this->actingAs($this->user(User::ROLE_ADMIN, 'inline-institution@mkscholars.test'));
+
+        $paperFormUrl = EntranceExamPastPaperResource::getUrl('create', panel: 'admin');
+        $this->get('/admin/entrance-exam-past-papers/create')->assertRedirect($paperFormUrl);
+        $this->get(EntranceExamPastPaperResource::getUrl('index', panel: 'admin'))->assertOk()
+            ->assertSee('Entrance Exam Academy')
+            ->assertSee('Exam Institutions')
+            ->assertSee('Exam Programs')
+            ->assertSee('Exam Subjects');
+        $this->get($paperFormUrl)->assertOk()->assertSee('Create new institution');
+
+        $form = Livewire::test(CreateEntranceExamPastPaper::class)
+            ->fillForm(['title' => 'Paper in progress'])
+            ->callAction(TestAction::make('createOption')->schemaComponent('entrance_exam_institution_id'), data: [
+                'name' => 'Inline University',
+                'country' => 'Rwanda',
+                'status' => EntranceExamInstitution::STATUS_ACTIVE,
+            ])
+            ->assertHasNoFormErrors();
+
+        $institution = EntranceExamInstitution::query()->where('name', 'Inline University')->firstOrFail();
+        $form->assertSchemaStateSet(['title' => 'Paper in progress', 'entrance_exam_institution_id' => $institution->id]);
+    }
 
     public function test_admin_can_create_entrance_exam_foundation_records(): void
     {
@@ -171,6 +200,8 @@ class EntranceExamAcademyTest extends TestCase
         $this->get(route('entrance-exam-academy.papers.show', $paper))
             ->assertOk()
             ->assertSee('Register to Continue')
+            ->assertSee(route('login', ['redirect' => route('entrance-exam-academy.papers.show', $paper)]))
+            ->assertSee('Log in')
             ->assertDontSee('Login to Read');
 
         $this->actingAs($student)
@@ -198,6 +229,26 @@ class EntranceExamAcademyTest extends TestCase
             ->get(route('entrance-exam-academy.papers.show', $paper))
             ->assertOk()
             ->assertSee('Read Paper');
+    }
+
+    public function test_public_list_prioritizes_recent_papers_and_renders_the_institution_image(): void
+    {
+        [, $olderPaper] = $this->paperContext();
+        $olderPaper->forceFill(['is_featured' => true, 'created_at' => now()->subDay()])->save();
+        $olderPaper->institution->update(['logo_path' => 'entrance-exam/institutions/university.webp']);
+        $newerPaper = $olderPaper->replicate();
+        $newerPaper->fill(['title' => 'Newly added paper', 'slug' => 'newly-added-paper', 'exam_year' => 2018, 'is_featured' => false])->save();
+
+        $image = $olderPaper->institution->logoUrl();
+
+        $this->get(route('entrance-exam-academy.index'))
+            ->assertOk()
+            ->assertSeeInOrder([$newerPaper->title, $olderPaper->title])
+            ->assertSee('src="'.$image.'"', false);
+
+        $this->get(route('entrance-exam-academy.papers.show', $newerPaper))
+            ->assertOk()
+            ->assertSee('<meta property="og:image" content="'.url($image).'">', false);
     }
 
     public function test_pay_now_reuses_existing_pending_payment(): void

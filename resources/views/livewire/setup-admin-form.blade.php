@@ -67,7 +67,7 @@
 
             <x-button type="submit" class="w-full" wire:loading.attr="disabled">
                 <span wire:loading.remove>Create admin account</span>
-                <span wire:loading>Creating admin...</span>
+                <x-loading-indicator wire:loading.inline-flex>Creating admin…</x-loading-indicator>
             </x-button>
         </form>
     @endif

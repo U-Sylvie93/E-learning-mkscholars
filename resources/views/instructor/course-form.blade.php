@@ -606,10 +606,13 @@
                                 </form>
                                 @endif
                                 @if (\Illuminate\Support\Facades\Route::has('instructor.modules.destroy'))
-                                <form method="POST" action="{{ route('instructor.modules.destroy', $module) }}" class="border-t border-slate-100 p-3" onsubmit="return confirm('Delete this module and all its lessons?');">
+                                <form method="POST" action="{{ route('instructor.modules.destroy', $module) }}" class="border-t border-slate-100 p-3">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="text-xs font-bold text-red-600 hover:underline">Delete module</button>
+                                    <x-confirmation-dialog :id="'delete-module-'.$module->id" title="Delete this module?" confirm-label="Delete module" variant="danger">
+                                        Deleting this module also deletes its lessons.
+                                    </x-confirmation-dialog>
                                 </form>
                                 @endif
                             </details>
@@ -704,10 +707,13 @@
                                     </form>
                                     @endif
                                     @if (\Illuminate\Support\Facades\Route::has('instructor.lessons.destroy'))
-                                    <form method="POST" action="{{ route('instructor.lessons.destroy', $lesson) }}" class="border-t border-slate-100 p-3" onsubmit="return confirm('Delete this lesson and its materials?');">
+                                    <form method="POST" action="{{ route('instructor.lessons.destroy', $lesson) }}" class="border-t border-slate-100 p-3">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="text-xs font-bold text-red-600 hover:underline">Delete lesson</button>
+                                        <x-confirmation-dialog :id="'delete-lesson-'.$lesson->id" title="Delete this lesson?" confirm-label="Delete lesson" variant="danger">
+                                            Deleting this lesson also deletes its materials.
+                                        </x-confirmation-dialog>
                                     </form>
                                     @endif
                                 </details>
@@ -771,6 +777,24 @@
                     <x-badge tone="green">Quiz</x-badge>
                     <h2 class="mt-4 text-xl font-extrabold text-mk-navy">Lesson Quizzes</h2>
                     <p class="mt-2 text-sm text-slate-600">Choose Add Quiz to create a new quiz, or Add Another Quiz to add one to the same lesson.</p>
+                    <form method="POST" action="{{ route('instructor.entrance-test.update', $course) }}" class="mt-5 space-y-3 rounded-lg border border-slate-200 p-4">
+                        @csrf
+                        @method('PATCH')
+                        <label for="entrance-quiz" class="block text-sm font-bold text-mk-navy">Entrance test</label>
+                        <x-info-disclosure label="How the entrance test works">
+                            Choose a quiz to show enrolled students when its module, lesson, quiz, and at least one question are published.
+                        </x-info-disclosure>
+                        <select id="entrance-quiz" name="entrance_quiz_id" class="mk-input w-full">
+                            <option value="">No entrance test</option>
+                            @foreach ($quizzes as $entranceOption)
+                                <option value="{{ $entranceOption->id }}" @selected((string) old('entrance_quiz_id', $course->entrance_quiz_id) === (string) $entranceOption->id)>{{ $entranceOption->title }} · {{ $entranceOption->lesson->title }}</option>
+                            @endforeach
+                        </select>
+                        @error('entrance_quiz_id')
+                            <p class="text-sm text-mk-danger">{{ $message }}</p>
+                        @enderror
+                        <x-button type="submit" size="sm" variant="secondary">Save entrance test</x-button>
+                    </form>
                     <details id="quiz-creator" class="mt-5 rounded-lg border border-slate-200 p-4" @if(request()->filled('add_quiz_lesson') || old('lesson_id')) open @endif>
                         <summary class="mk-focus w-fit cursor-pointer rounded-md bg-mk-gold px-4 py-2 text-sm font-semibold text-mk-navy">Add Quiz</summary>
                     <form method="POST" action="{{ route('instructor.quizzes.store', $course) }}" class="mt-5 space-y-4" data-lesson-quiz-form>

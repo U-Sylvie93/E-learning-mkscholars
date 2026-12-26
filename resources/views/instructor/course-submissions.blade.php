@@ -1,8 +1,8 @@
-<x-dashboard-layout role="instructor" :title="$course->title.' Submissions'" description="MK Scholars instructor submissions preview.">
+<x-dashboard-layout role="instructor" :title="$course->title.' Submissions'" description="Review and grade student assignments.">
     <section class="bg-white py-16">
         <div class="mk-container">
             <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                <x-section-header eyebrow="Submissions" :title="$course->title" description="Read-only assignment submission preview." />
+                <x-section-header eyebrow="Submissions" :title="$course->title" description="Review and grade student assignments." />
                 <x-button :href="route('instructor.courses.show', $course)" variant="secondary">Back to Course</x-button>
             </div>
 
@@ -18,7 +18,7 @@
                         $externalLinkIsSafe = filled($externalLink) && in_array($externalScheme, ['http', 'https'], true);
                     @endphp
 
-                    <x-card class="overflow-hidden" data-testid="instructor-submission-card">
+                    <x-card id="submission-{{ $submission->id }}" class="scroll-mt-24 overflow-hidden" data-testid="instructor-submission-card">
                         <div class="grid gap-4 border-b border-slate-100 pb-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
                             <div>
                                 <div class="flex flex-wrap items-center gap-2">
@@ -36,6 +36,10 @@
 
                         <div class="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
                             <section>
+                                @if (filled($submission->text_answer))
+                                    <h3 class="mb-2 text-sm font-bold text-mk-navy">Text answer</h3>
+                                    <p class="mb-5 whitespace-pre-wrap break-words text-sm text-slate-700">{{ $submission->text_answer }}</p>
+                                @endif
                                 <p class="text-xs font-black uppercase tracking-wide text-mk-gold">Question answers</p>
                                 <div class="mt-3">
                                     @include('partials.assignment-question-answers', ['answers' => $submission->questionAnswers, 'compact' => true])
@@ -68,6 +72,36 @@
                                 </div>
                             </aside>
                         </div>
+
+                        @if ($course->ownedBy(auth()->user()) && in_array($submission->status, [\App\Models\AssignmentSubmission::STATUS_SUBMITTED, \App\Models\AssignmentSubmission::STATUS_GRADED], true))
+                            @php
+                                $gradeErrors = $errors->getBag('submission'.$submission->id);
+                            @endphp
+                            <form method="POST" action="{{ route('instructor.courses.submissions.grade', [$course, $submission]) }}" class="mt-5 space-y-4 border-t border-slate-100 pt-5">
+                                @csrf
+                                @method('PATCH')
+                                <div class="grid gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
+                                    <label class="block text-sm font-bold text-mk-navy">
+                                        Score out of {{ $submission->assignment->max_score }}
+                                        <input type="number" name="score" min="0" max="{{ $submission->assignment->max_score }}" required value="{{ $gradeErrors->any() ? old('score') : $submission->score }}" class="mk-input mt-2 w-full">
+                                        @if ($gradeErrors->has('score'))
+                                            <span class="mt-2 block text-sm text-mk-danger">{{ $gradeErrors->first('score') }}</span>
+                                        @endif
+                                    </label>
+                                    <label class="block text-sm font-bold text-mk-navy">
+                                        Feedback for the student
+                                        <textarea name="feedback" rows="3" maxlength="10000" class="mk-input mt-2 w-full">{{ $gradeErrors->any() ? old('feedback') : $submission->feedback }}</textarea>
+                                        @if ($gradeErrors->has('feedback'))
+                                            <span class="mt-2 block text-sm text-mk-danger">{{ $gradeErrors->first('feedback') }}</span>
+                                        @endif
+                                    </label>
+                                </div>
+                                <x-button type="submit" size="sm">Save grade</x-button>
+                                <x-confirmation-dialog :id="'grade-confirmation-'.$submission->id" title="Save this grade?" confirm-label="Confirm grade">
+                                    The student can see the score and feedback after you save.
+                                </x-confirmation-dialog>
+                            </form>
+                        @endif
                     </x-card>
                 @empty
                     <x-card>

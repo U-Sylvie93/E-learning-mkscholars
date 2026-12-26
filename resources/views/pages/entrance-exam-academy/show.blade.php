@@ -1,4 +1,7 @@
-<x-layouts.app :title="$paper->title" description="Entrance exam past paper details.">
+@php
+    $logoUrl = $paper->institution?->logoUrl();
+@endphp
+<x-layouts.app :title="$paper->title" description="Entrance exam past paper details." :image="$logoUrl ? url($logoUrl) : null">
     <section class="bg-slate-50 py-12 sm:py-16">
         <div class="mk-container">
             <div class="mb-6">
@@ -7,6 +10,9 @@
 
             <div class="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
                 <x-card>
+                    @if ($logoUrl)
+                        <img src="{{ $logoUrl }}" alt="" width="64" height="64" class="mb-4 size-16 rounded-md border border-slate-200 object-contain">
+                    @endif
                     <div class="flex flex-wrap gap-2">
                         @if ($paper->exam_year)
                             <x-badge tone="blue">{{ $paper->exam_year }}</x-badge>
@@ -32,7 +38,11 @@
 
                     <div class="mt-6 flex flex-wrap gap-3">
                         @guest
-                            <x-button :href="route('register')" size="lg">Register to Continue</x-button>
+                            @php
+                                $returnTo = route('entrance-exam-academy.papers.show', $paper);
+                            @endphp
+                            <x-button :href="route('register', ['redirect' => $returnTo])" size="lg">Register to Continue</x-button>
+                            <x-button :href="route('login', ['redirect' => $returnTo])" size="lg" variant="secondary">Log in</x-button>
                         @else
                             @if ($hasAccess)
                                 <x-button :href="route('entrance-exam-academy.papers.view', $paper)" size="lg">Read Paper</x-button>

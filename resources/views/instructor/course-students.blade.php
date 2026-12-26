@@ -1,8 +1,8 @@
-<x-dashboard-layout role="instructor" :title="$course->title.' Students'" description="MK Scholars instructor student preview.">
+<x-dashboard-layout role="instructor" :title="$course->title.' Students'" description="Track student performance in this course.">
     <section class="bg-white py-16">
         <div class="mk-container">
             <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                <x-section-header eyebrow="Students" :title="$course->title" description="Read-only enrollment and progress preview." />
+                <x-section-header eyebrow="Students" :title="$course->title" description="Track lesson progress, quiz scores, and assignment grading." />
                 <x-button :href="route('instructor.courses.show', $course)" variant="secondary">Back to Course</x-button>
             </div>
 
@@ -16,7 +16,9 @@
                                 <th class="px-4 py-3">Student</th>
                                 <th class="px-4 py-3">Email</th>
                                 <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3">Progress</th>
+                                <th class="px-4 py-3">Lesson progress</th>
+                                <th class="px-4 py-3">Quizzes</th>
+                                <th class="px-4 py-3">Assignments</th>
                                 <th class="px-4 py-3">Enrolled</th>
                             </tr>
                         </thead>
@@ -27,10 +29,17 @@
                                     <td class="px-4 py-3 text-slate-600">{{ $item['student']->email }}</td>
                                     <td class="px-4 py-3"><x-badge tone="gray">{{ $item['enrollment']->status }}</x-badge></td>
                                     <td class="px-4 py-3 font-bold text-mk-navy">{{ $item['progress'] }}%</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-slate-600">
+                                        {{ $item['quizzes_assessed'] }} scored
+                                        @if ($item['best_quiz_score'] !== null)
+                                            <span class="block text-xs">Best score {{ $item['best_quiz_score'] }}%</span>
+                                        @endif
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $item['assignments_graded'] }}/{{ $item['assignments_submitted'] }} graded</td>
                                     <td class="px-4 py-3 text-slate-600">{{ $item['enrollment']->enrolled_at?->format('M j, Y') ?? 'N/A' }}</td>
                                 </tr>
                             @empty
-                                <tr><td colspan="5" class="px-4 py-6 text-sm text-slate-600">No enrolled students found for this course.</td></tr>
+                                <tr><td colspan="7" class="px-4 py-6 text-sm text-slate-600">No enrolled students found for this course.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

@@ -225,6 +225,42 @@ class AssignmentBuilderTest extends TestCase
             ->assertSee('Open link')
             ->assertSee('submission-with-a-very-long-url-that-should-wrap-cleanly');
     }
+    public function test_course_owner_can_grade_a_regular_submission_and_see_it_in_student_performance(): void
+    {
+        [$student, $course, , $assignment] = $this->createAssignmentScenario(createQuestion: false);
+        $instructor = User::create([
+            'name' => 'Course Owner',
+            'email' => 'assignment-course-owner@example.test',
+            'password' => 'password',
+            'role' => User::ROLE_INSTRUCTOR,
+            'approval_status' => User::APPROVAL_APPROVED,
+        ]);
+        $course->update(['instructor_id' => $instructor->id]);
+        $submission = AssignmentSubmission::create([
+            'assignment_id' => $assignment->id,
+            'user_id' => $student->id,
+            'text_answer' => 'A regular assignment answer.',
+            'status' => AssignmentSubmission::STATUS_SUBMITTED,
+            'submitted_at' => now(),
+        ]);
+        $gradeUrl = route('instructor.courses.submissions.grade', [$course, $submission]);
+
+        $this->actingAs($student)->patch($gradeUrl, ['score' => 90])->assertForbidden();
+        $this->actingAs($instructor)->get(route('instructor.courses.submissions', $course))
+            ->assertOk()->assertSee($submission->text_answer)->assertSee('Save grade');
+        $this->patch($gradeUrl, ['score' => 101])->assertSessionHasErrorsIn('submission'.$submission->id, 'score');
+        $this->patch($gradeUrl, ['score' => 90, 'feedback' => 'Good explanation.'])->assertRedirect();
+        $this->assertDatabaseHas('assignment_submissions', [
+            'id' => $submission->id,
+            'score' => 90,
+            'feedback' => 'Good explanation.',
+            'status' => AssignmentSubmission::STATUS_GRADED,
+        ]);
+        $this->get(route('instructor.courses.students', $course))->assertOk()->assertSee('1/1 graded');
+        $this->actingAs($student)->get(route('student.assignments.show', $assignment))
+            ->assertOk()->assertSee('Good explanation.');
+    }
+
     public function test_admin_assignment_submission_review_uses_structured_panel(): void
     {
         Storage::fake('public');

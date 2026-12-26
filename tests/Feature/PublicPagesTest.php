@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Course;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class PublicPagesTest extends TestCase
@@ -169,6 +172,31 @@ class PublicPagesTest extends TestCase
             ->assertOk()
             ->assertSee('Academic English Mastery')
             ->assertDontSee('images.unsplash.com', false);
+    }
+
+    public function test_public_course_share_link_uses_a_compact_jpeg_preview(): void
+    {
+        if (! function_exists('imagejpeg')) {
+            $this->markTestSkipped('GD is required to render the JPEG preview.');
+        }
+
+        Storage::fake('public');
+        $cover = UploadedFile::fake()->image('course-cover.png', 1800, 1000)->store('courses', 'public');
+        $course = Course::factory()->create(['status' => Course::STATUS_PUBLISHED, 'featured_image_path' => $cover]);
+        $publicUrl = route('courses.show', $course->slug);
+        $previewUrl = route('courses.share-image', $course->slug);
+
+        $this->get($publicUrl)->assertOk()
+            ->assertSee('<meta property="og:image" content="'.$previewUrl.'?v=', false)
+            ->assertSee('https://wa.me/?text='.rawurlencode($publicUrl), false);
+
+        $preview = $this->get($previewUrl)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $size = getimagesizefromstring($preview->getContent());
+        $this->assertSame([1200, 630, IMAGETYPE_JPEG], array_slice($size, 0, 3));
+        $this->assertLessThan(300 * 1024, strlen($preview->getContent()));
+
+        $course->update(['status' => Course::STATUS_DRAFT]);
+        $this->get($previewUrl)->assertNotFound();
     }
 
     public function test_auth_pages_use_premium_layout_and_keep_required_fields(): void

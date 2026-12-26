@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CourseShareImageController;
 use App\Models\User;
 use App\Models\Academy;
 use App\Models\AppNotification;
@@ -38,6 +39,7 @@ use App\Models\QuizOption;
 use App\Models\StudentDocument;
 use App\Services\CourseCompletionService;
 use App\Services\AppNotificationService;
+use App\Services\AssignmentGradingService;
 use App\Services\AdminCsvExportService;
 use App\Services\CertificatePdfService;
 use App\Services\QuizAttemptService;
@@ -183,6 +185,8 @@ Route::get('/courses', fn (Request $request) => view('pages.courses', [
     'activeAcademy' => $request->query('academy'),
 ]))->name('courses');
 
+Route::get('/courses/{slug}/share-image.jpg', CourseShareImageController::class)->name('courses.share-image');
+
 Route::get('/courses/{slug}', function (string $slug) {
     try {
         if (! Schema::hasTable('courses')) {
@@ -312,6 +316,14 @@ Route::get('/courses/{slug}', function (string $slug) {
 
 Route::redirect('/pricing', '/courses')->name('pricing');
 
+Route::get('/admin/{section}/{page?}', function (Request $request, string $section, ?string $page = null) {
+    $path = '/admin/entrance-exam-academy/'.$section.($page ? '/'.$page : '');
+    $query = $request->getQueryString();
+
+    return redirect($query ? $path.'?'.$query : $path);
+})->whereIn('section', ['entrance-exam-institutions', 'entrance-exam-past-papers', 'entrance-exam-programs', 'entrance-exam-subjects'])
+    ->where('page', 'create|[0-9]+/edit');
+
 Route::view('/about', 'pages.about')->name('about');
 
 Route::view('/contact', 'pages.contact')->name('contact');
@@ -364,9 +376,8 @@ Route::get('/entrance-exam-academy', function (Request $request) {
         ->when($filters['subject'] ?? null, fn ($query, $subjectId) => $query->where('entrance_exam_subject_id', $subjectId))
         ->when($filters['year'] ?? null, fn ($query, $year) => $query->where('exam_year', $year))
         ->when($filters['exam_type'] ?? null, fn ($query, $type) => $query->where('exam_type', $type))
-        ->orderByDesc('is_featured')
-        ->orderByDesc('exam_year')
-        ->orderBy('title')
+        ->latest()
+        ->orderByDesc('id')
         ->paginate(12)
         ->withQueryString();
 
@@ -1231,6 +1242,10 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
             ],
         );
 
+        if ($course->publishedEntranceQuiz) {
+            return redirect()->route('student.courses.learn', $course);
+        }
+
         return redirect()->route('student.my-courses');
     })->middleware('role:'.User::ROLE_STUDENT)->name('courses.enroll');
 
@@ -1531,7 +1546,7 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         $currentAssignments = $currentLesson
             ? $currentLesson->assignments
             : collect();
-        $currentLiveClasses = LiveClass::query()
+        $courseLiveClasses = LiveClass::query()
             ->with(['course', 'module.course', 'lesson.module.course', 'instructor'])
             ->whereIn('status', [LiveClass::STATUS_SCHEDULED, LiveClass::STATUS_LIVE, LiveClass::STATUS_COMPLETED, LiveClass::STATUS_CANCELLED])
             ->where(function ($query) use ($course, $currentLesson): void {
@@ -1543,9 +1558,17 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
                     $query->orWhere('lesson_id', $currentLesson->id);
                 }
             })
-            ->orderBy('starts_at')
-            ->take(4)
-            ->get();
+            ->orderBy('starts_at');
+        $nextLiveClass = (clone $courseLiveClasses)
+            ->whereIn('status', [LiveClass::STATUS_SCHEDULED, LiveClass::STATUS_LIVE])
+            ->where('meeting_url', '<>', '')
+            ->where('ends_at', '>=', now())
+            ->first();
+        $currentLiveClasses = $courseLiveClasses->take(4)->get();
+        $entranceQuiz = $course->publishedEntranceQuiz()
+            ->with(['attempts' => fn ($query) => $query->where('user_id', $user->id)
+                ->whereNotNull('submitted_at')->latest('submitted_at')->latest('id')])
+            ->first();
         $completionService = app(CourseCompletionService::class);
         $completion = $completionService->calculate($user, $course);
         $studentReview = CourseReview::query()
@@ -1565,6 +1588,8 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
             'finalTest' => $finalTest,
             'currentAssignments' => $currentAssignments,
             'currentLiveClasses' => $currentLiveClasses,
+            'nextLiveClass' => $nextLiveClass,
+            'entranceQuiz' => $entranceQuiz,
             'previousLesson' => $previousLesson,
             'nextLesson' => $nextLesson,
             'upcomingActivities' => $upcomingActivities,
@@ -3109,6 +3134,29 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         return back()->with('status', 'Quiz added.');
     })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.quizzes.store');
 
+    Route::patch('/instructor/courses/{course}/entrance-test', function (Request $request, Course $course) use ($abortUnlessInstructorOwnsCourse) {
+        $abortUnlessInstructorOwnsCourse(Auth::user(), $course);
+
+        $validated = $request->validate([
+            'entrance_quiz_id' => ['present', 'nullable', 'integer'],
+        ]);
+
+        $quizId = $validated['entrance_quiz_id'];
+
+        if ($quizId !== null && ! Quiz::query()
+            ->whereKey($quizId)
+            ->where('quiz_type', Quiz::TYPE_LESSON_QUIZ)
+            ->whereHas('lesson.module', fn ($query) => $query->where('course_id', $course->id))
+            ->exists()) {
+            throw ValidationException::withMessages(['entrance_quiz_id' => 'Choose a lesson quiz from this course.']);
+        }
+
+        $course->entrance_quiz_id = $quizId;
+        $course->save();
+
+        return back()->with('status', 'Entrance test setting saved.');
+    })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.entrance-test.update');
+
     Route::post('/instructor/courses/{course}/final-test', function (Request $request, Course $course) use ($abortUnlessInstructorOwnsCourse, $storeInstructorQuizQuestion) {
         $abortUnlessInstructorOwnsCourse(Auth::user(), $course);
 
@@ -3312,16 +3360,38 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
             ->where('course_id', $course->id)
             ->latest('enrolled_at')
             ->get()
-            ->filter(fn (Enrollment $enrollment): bool => (bool) $enrollment->user)
-            ->map(fn (Enrollment $enrollment): array => [
-                'enrollment' => $enrollment,
-                'student' => $enrollment->user,
-                'progress' => $courseProgress($enrollment->user, $course),
-            ]);
+            ->filter(fn (Enrollment $enrollment): bool => (bool) $enrollment->user);
+
+        $studentIds = $enrollments->pluck('user_id');
+        $quizResults = QuizAttempt::query()
+            ->whereIn('user_id', $studentIds)
+            ->whereIn('status', [QuizAttempt::STATUS_PASSED, QuizAttempt::STATUS_FAILED])
+            ->whereHas('quiz', fn ($query) => $query->where(function ($context) use ($course): void {
+                $context->where('course_id', $course->id)
+                    ->orWhereHas('lesson.module', fn ($module) => $module->where('course_id', $course->id));
+            }))
+            ->selectRaw('user_id, COUNT(DISTINCT quiz_id) AS assessed, MAX(percentage) AS best_score')
+            ->groupBy('user_id')->get()->keyBy('user_id');
+        $assignmentCounts = AssignmentSubmission::query()
+            ->whereIn('user_id', $studentIds)
+            ->whereIn('status', [AssignmentSubmission::STATUS_SUBMITTED, AssignmentSubmission::STATUS_GRADED, AssignmentSubmission::STATUS_RESUBMISSION_REQUIRED])
+            ->whereHas('assignment.lesson.module', fn ($query) => $query->where('course_id', $course->id))
+            ->selectRaw('user_id, COUNT(*) AS submitted, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS graded', [AssignmentSubmission::STATUS_GRADED])
+            ->groupBy('user_id')->get()->keyBy('user_id');
+
+        $performance = $enrollments->map(fn (Enrollment $enrollment): array => [
+            'enrollment' => $enrollment,
+            'student' => $enrollment->user,
+            'progress' => $courseProgress($enrollment->user, $course),
+            'quizzes_assessed' => $quizResults->get($enrollment->user_id)?->assessed ?? 0,
+            'best_quiz_score' => $quizResults->get($enrollment->user_id)?->best_score,
+            'assignments_submitted' => $assignmentCounts->get($enrollment->user_id)?->submitted ?? 0,
+            'assignments_graded' => $assignmentCounts->get($enrollment->user_id)?->graded ?? 0,
+        ]);
 
         return view('instructor.course-students', [
             'course' => $course->load('academy'),
-            'enrollments' => $enrollments,
+            'enrollments' => $performance,
         ]);
     })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.courses.students');
 
@@ -3338,6 +3408,36 @@ Route::middleware('auth')->group(function () use ($publishedLessonsForCourse, $c
         ]);
     })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.courses.submissions');
 
+    Route::patch('/instructor/courses/{course}/submissions/{submission}', function (Request $request, Course $course, AssignmentSubmission $submission, AssignmentGradingService $grading) use ($abortUnlessInstructorOwnsCourse) {
+        $abortUnlessInstructorOwnsCourse(Auth::user(), $course);
+        $submission->load('assignment.lesson.module');
+        abort_unless($submission->assignment?->lesson?->module?->course_id === $course->id, 404);
+
+        $validated = $request->validateWithBag('submission'.$submission->id, [
+            'score' => ['required', 'integer', 'min:0', 'max:'.$submission->assignment->max_score],
+            'feedback' => ['nullable', 'string', 'max:10000'],
+        ]);
+
+        $graded = DB::transaction(function () use ($submission, $validated): AssignmentSubmission {
+            $locked = AssignmentSubmission::query()->lockForUpdate()->findOrFail($submission->id);
+            abort_unless(in_array($locked->status, [AssignmentSubmission::STATUS_SUBMITTED, AssignmentSubmission::STATUS_GRADED], true), 409);
+
+            $locked->update([
+                ...$validated,
+                'feedback' => $validated['feedback'] ?? null,
+                'status' => AssignmentSubmission::STATUS_GRADED,
+                'graded_at' => now(),
+            ]);
+
+            return $locked;
+        });
+
+        $grading->notifyIfNewlyGraded($graded);
+
+        return redirect()->route('instructor.courses.submissions', $course)
+            ->withFragment('submission-'.$submission->id)
+            ->with('status', 'Assignment grade saved.');
+    })->middleware('role:'.User::ROLE_INSTRUCTOR)->name('instructor.courses.submissions.grade');
 
     Route::post('/student/quiz-attempts/{attempt}/monitoring', function (Request $request, QuizAttempt $attempt) use ($hasCourseAccess) {
         abort_unless($attempt->user_id === Auth::id() && $attempt->camera_monitoring && $attempt->quiz->isFinalTest(), 403);

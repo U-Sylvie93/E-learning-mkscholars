@@ -50,6 +50,9 @@
             <div class="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                 @forelse ($papers as $paper)
                     <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+                        @if ($logoUrl = $paper->institution?->logoUrl())
+                            <img src="{{ $logoUrl }}" alt="" width="56" height="56" loading="lazy" class="mb-4 size-14 rounded-md border border-slate-200 object-contain">
+                        @endif
                         <div class="flex flex-wrap gap-2">
                             @if ($paper->is_featured)
                                 <x-badge tone="gold">Featured</x-badge>

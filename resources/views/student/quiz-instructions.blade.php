@@ -4,6 +4,7 @@
     $assessmentNoun = $isFinalTest ? 'test' : 'quiz';
     $startButtonLabel = $isFinalTest ? 'Start Test' : 'Start Quiz';
     $resumeButtonLabel = $isFinalTest ? 'Resume Test' : 'Resume Quiz';
+    $requiresCameraCheck = $activeAttempt?->camera_monitoring ?? ($isFinalTest && $quiz->camera_monitoring);
 @endphp
 
 <x-dashboard-layout role="student" :title="$quiz->title" :description="'MK Scholars guided '.$assessmentNoun.' instructions.'">
@@ -69,7 +70,7 @@
                     </ul>
                 </div>
 
-                @if ($activeAttempt?->camera_monitoring ?? ($isFinalTest && $quiz->camera_monitoring))
+                @if ($requiresCameraCheck)
                     @include('student.partials.monitoring', ['preflight' => true])
                 @endif
                 <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -87,8 +88,10 @@
                     @else
                         <form method="POST" action="{{ route('student.quizzes.start', $quiz) }}">
                             @csrf
-                            @if ($activeAttempt?->camera_monitoring ?? ($isFinalTest && $quiz->camera_monitoring))<input type="hidden" name="camera_checked" value="0" data-camera-checked>@endif
-                            <x-button type="submit" size="lg">{{ $activeAttempt ? $resumeButtonLabel : $startButtonLabel }}</x-button>
+                            @if ($requiresCameraCheck)
+                                <input type="hidden" name="camera_checked" value="0" data-camera-checked>
+                            @endif
+                            <x-button type="submit" size="lg" :disabled="$requiresCameraCheck" data-camera-gated-submit class="disabled:cursor-not-allowed disabled:opacity-60">{{ $activeAttempt ? $resumeButtonLabel : $startButtonLabel }}</x-button>
                         </form>
                     @endif
                 </div>

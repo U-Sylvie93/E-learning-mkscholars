@@ -90,7 +90,7 @@
 
         <x-button type="submit" class="w-full" wire:loading.attr="disabled">
             <span wire:loading.remove>Create account</span>
-            <span wire:loading>Creating account...</span>
+            <x-loading-indicator wire:loading.inline-flex>Creating account…</x-loading-indicator>
         </x-button>
 
         <div class="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3 text-center">

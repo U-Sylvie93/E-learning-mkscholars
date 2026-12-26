@@ -12,7 +12,9 @@ function setup(preflight, mediaWorks = true, createDetector = async () => ({dete
     const dialog = {open: false, showModal() { this.open = true; }, close() {this.open=false;}, addEventListener(type, fn) {dialogListeners[type]=fn;}};
     const heading = {}, message = {}, dismiss = {addEventListener() {}};
     const form = {hidden: false, setAttribute() {}};
-    const listeners = {}, video = {readyState: 2, play: async () => {}}, status = {}, face = {}, button = {}, input = {value: '0'};
+    const startButton = {disabled: true};
+    const listeners = {}, video = {readyState: 2, play: async () => {}}, status = {}, face = {}, button = {};
+    const input = {value: '0', form: {querySelector: selector => selector === '[data-camera-gated-submit]' ? startButton : null}};
     const requests = [], constraints = [];
     const track = {readyState: 'live', muted: false, stop() {}, addEventListener() {}};
     let tick, now = 100000;
@@ -22,20 +24,24 @@ function setup(preflight, mediaWorks = true, createDetector = async () => ({dete
     const document = {hidden: false, hasFocus:()=>focused, querySelector: s => s === '[data-monitoring]' ? panel : s === '[data-camera-checked]' ? input : s === '[data-quiz-guard]' ? form : {content: 'csrf'}, querySelectorAll: () => [input], addEventListener: (key, fn) => { listeners[key] = fn; }};
     const context = {document, window: {sessionStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}, addEventListener:(key,fn)=>{windowEvents[key]=fn;}, mkCreateFaceDetector: createDetector}, navigator: {onLine: true, mediaDevices: {getUserMedia: async options => { constraints.push(options); if (!mediaWorks) throw Error(); return {getTracks: () => [track], getVideoTracks: () => [track]}; }}}, crypto: {randomUUID: () => 'uuid'}, fetch: async (_, options) => { requests.push(JSON.parse(options.body)); return {ok: true}; }, setTimeout:fn=>{const id=++timeoutId;timeouts.set(id,fn);return id;}, clearTimeout:id=>timeouts.delete(id), setInterval: fn => { tick = fn; return 1; }, clearInterval() {}, Date: FakeDate, location: {reload() {}}};
     vm.runInNewContext(source, context);
-    return {windowEvents, setFocus:value=>{focused=value;}, runTimers:()=>{const tasks=[...timeouts.values()];timeouts.clear();tasks.forEach(fn=>fn());}, button, input, listeners, requests, constraints, status, document, warning, face, form, panel, dialog, heading, message, dialogListeners, tick: () => tick(), advance: ms => { now += ms; }};
+    return {windowEvents, setFocus:value=>{focused=value;}, runTimers:()=>{const tasks=[...timeouts.values()];timeouts.clear();tasks.forEach(fn=>fn());}, button, input, startButton, listeners, requests, constraints, status, document, warning, face, form, panel, dialog, heading, message, dialogListeners, tick: () => tick(), advance: ms => { now += ms; }};
 }
 test('preflight blocks start until camera succeeds and requests no audio', async () => {
     const app = setup(true); let blocked = false;
     app.listeners.submit({preventDefault() { blocked = true; }});
     assert.equal(blocked, true);
+    assert.equal(app.startButton.disabled, true);
     await app.button.click();
     assert.equal(app.input.value, '1');
+    assert.equal(app.startButton.disabled, false);
     assert.equal(app.constraints[0].audio, false);
+    assert.equal(app.constraints[0].video.facingMode.ideal, 'user');
     assert.equal(app.requests.length, 0);
 });
 test('permission denial does not mark camera checked', async () => {
     const app = setup(true, false); await app.button.click();
     assert.equal(app.input.value, '0');
+    assert.equal(app.startButton.disabled, true);
     assert.match(app.status.textContent, /Camera unavailable/);
 });
 test('active session sends metadata only and records hidden tabs', async () => {
